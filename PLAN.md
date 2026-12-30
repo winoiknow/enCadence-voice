@@ -225,6 +225,8 @@ for both applications.
 - **Backend**: the services they're built from, in four groups: agents, speech to text, text to speech, and voice recognition (whose
   voice it is). Add, edit, replace a key, delete.
 
+**Devices** also lists the agents that may use phones, each with its own key for the tools server.
+
 **API keys** are for programs that are neither a phone nor a room speaker, such as a phone system. In s2s they are ordinary keys; the
 console remembers that they belong to no device. They need a model whose certificates are `off` or `optional`.
 
@@ -242,8 +244,10 @@ Light and dark follow the system, as on the tools server's page. The console's a
 - **Takeover:** the console reads the tools server's people once and keeps their IDs. Until then nobody can sign in with single
   sign-on, because they'd get a second ID and lose their phones. The admin password works.
 
-**Built so far** (`encadence/`, 14 tests and one against the three real parts): sign-in, people, roles, blocking, deleting, takeover, and the
-state of the parts. Needs the tools server's branch `people-sign-in-id`. Not yet: any page, devices, models, connections, voices, setup codes.
+**Built so far** (`encadence/`, 32 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
+blocking, deleting, takeover, devices, setup codes, agents, models, backend services, API keys, voices, activity and status, for all three
+roles. Needs the branches `people-sign-in-id` (tools server) and `public-only-services` (s2s). Not yet: "Scan setup code" in the Android
+app, and running it for real.
 
 **Done when:** a new person is approved, gets a model and sets up a phone from one QR code without editing a file.
 

@@ -9,26 +9,31 @@ The parts trust the console, so every check of a person's rights must happen her
 
 import asyncio
 import contextlib
-import json
 import logging
 import secrets
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from .config import Settings
 from .limits import RateLimiter
+from .manage import Manage
 from .parts import Parts, PartProblem
+from .requests import Refused, Visitor, read_body
 from .sso import SignInFailed, SingleSignOn
-from .store import ADMIN, BLOCKED, GIVEN, LEAVING, Account, Store
+from .store import ADMIN, BLOCKED, BUILDER, GIVEN, LEAVING, USER, Account, Store
 
 log = logging.getLogger("encadence.web")
+
+PAGE = Path(__file__).parent / "page"
+EVERY_ROLE = (USER, BUILDER, ADMIN)
 
 COOKIE = "encadence"
 SSO_COOKIE = "__Host-encadence-sso"
@@ -36,9 +41,7 @@ SSO_WITHIN = 10 * 60
 SIGNED_IN_FOR = 12 * 3600
 SIGN_INS_PER_MINUTE = 5
 REMOTE_SIGN_INS_PER_MINUTE = 20  # from all addresses together, as a visitor may be able to fake theirs
-MAX_BODY = 64 * 1024
 LOCAL = {"127.0.0.1", "localhost"}
-PASSWORD_PERSON = "local-admin"  # Acting-Person of whoever signed in with the password
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -49,33 +52,11 @@ HEADERS = {
 }
 
 
-class Refused(Exception):
-    def __init__(self, status: int, message: str):
-        self.status, self.message = status, message
-
-
 @dataclass(frozen=True)
 class Session:
     expires: float
     person: str | None = None         # with single sign-on
     password_hash: str | None = None  # with the password: changing it ends the session
-
-
-@dataclass(frozen=True)
-class Visitor:
-    """Who is asking. Without an account, it's whoever knows the admin password."""
-    account: Account | None = None
-
-    @property
-    def id(self) -> str:
-        return self.account.id if self.account else PASSWORD_PERSON
-
-    @property
-    def role(self) -> str:
-        return self.account.role if self.account else ADMIN
-
-    def __str__(self):
-        return f"{self.account.name} ({self.id})" if self.account else "the admin password"
 
 
 def _local(request: Request) -> bool:
@@ -106,23 +87,9 @@ class _Guard:
         await app(scope, receive, send_with_headers)
 
 
-async def _body(request: Request) -> dict:
-    raw = b""
-    async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > MAX_BODY:
-            raise Refused(413, "That's too large.")
-    try:
-        data = json.loads(raw)
-    except (ValueError, RecursionError):
-        data = None
-    if not isinstance(data, dict):
-        raise Refused(400, "Send a JSON object.")
-    return data
-
-
 def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
     limiter = RateLimiter()
+    manage = Manage(settings, store, parts)
     sessions: dict[str, Session] = {}
     sso = SingleSignOn(settings, f"{settings.public_url}/sso/callback") if settings.oidc_issuer else None
 
@@ -145,7 +112,8 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         response.set_cookie(COOKIE, token, max_age=SIGNED_IN_FOR, httponly=True, samesite="strict", secure=request.url.scheme == "https")
         return response
 
-    def api(handler, public=False, roles: tuple[str, ...] = (ADMIN,)):
+    def api(handler, public=False, roles: tuple[str, ...] = (ADMIN,), alone=False):
+        """alone: what it checks must still be true when it acts, so nothing else may change meanwhile."""
         async def run(request: Request):
             try:
                 if request.method != "GET" and request.headers.get("x-encadence") != "console":
@@ -157,12 +125,18 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
                     if who.role not in roles:
                         raise Refused(403, "You don't have access to this.")
                     request.state.who = who
-                return await handler(request)
+                async with manage.changing if alone else contextlib.nullcontext():
+                    return await handler(request)
             except Refused as e:
-                return JSONResponse({"error": {"message": e.message}}, e.status)
+                return JSONResponse({"error": {"message": e.message, "field": e.field}}, e.status)
             except PartProblem as e:
                 return JSONResponse({"error": {"message": e.message, "code": e.code, "field": e.field, "items": e.items}}, e.status)
         return run
+
+    def page(file: str, kind: str):  # not guessed from the name: Windows can get that wrong, and browsers then refuse the script
+        async def show(_: Request):
+            return FileResponse(PAGE / file, media_type=kind)
+        return show
 
     async def health(_: Request):
         return JSONResponse({"ok": True})
@@ -183,7 +157,7 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         if not (limiter.allow(address, SIGN_INS_PER_MINUTE)
                 and (_local(request) or limiter.allow("remote", REMOTE_SIGN_INS_PER_MINUTE))):
             raise Refused(429, "Too many attempts. Wait a minute, then try again.")
-        password, stored = (await _body(request)).get("password"), store.admin_password_hash()
+        password, stored = (await read_body(request)).get("password"), store.admin_password_hash()
         if stored is None:
             raise Refused(409, "No admin password has been set yet.")
         # Slow on purpose, so not on the event loop.
@@ -233,6 +207,13 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         log.info("%s signed in with single sign-on (%s)", Visitor(account), account.role)
         return open_session(request, back(), person=account.id)
 
+    async def redeem(request: Request):
+        """A phone sends the setup code it scanned. The code is the only proof, so guessing is slowed down."""
+        address = request.client.host if request.client else "?"
+        if not (limiter.allow(f"setup {address}", SIGN_INS_PER_MINUTE) and limiter.allow("setup", REMOTE_SIGN_INS_PER_MINUTE)):
+            raise Refused(429, "Too many attempts. Wait a minute, then try again.")
+        return await manage.redeem(request)
+
     async def sign_out(request: Request):
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         response = JSONResponse({"ok": True})
@@ -243,11 +224,13 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
 
     async def people(request: Request):
         waiting: dict[str, list] = {}
+        access = store.access()
         for u in store.untold():
             waiting.setdefault(u.person, []).append({"part": u.part, "name": parts.all[u.part].name, "problem": u.problem})
         return JSONResponse({"me": request.state.who.id, "items": [
             {"id": a.id, "name": a.name, "email": a.email, "role": a.role, "in_admin_group": a.in_admin_group,
-             "last_sign_in": a.last_sign_in, "unconfirmed": waiting.get(a.id, [])} for a in store.accounts()]})
+             "last_sign_in": a.last_sign_in, "unconfirmed": waiting.get(a.id, []),
+             "access": [t for t, who in access.items() if a.id in who]} for a in store.accounts()]})
 
     def someone_else(request: Request) -> Account:
         account = store.account(request.path_params["id"])
@@ -260,13 +243,17 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         return account
 
     async def set_role(request: Request):
-        role = (await _body(request)).get("role")
+        data = await read_body(request)
+        role, things = data.get("role"), data.get("access")
         if role not in GIVEN:
             raise Refused(400, "That isn't a valid role.")
         account = someone_else(request)
         if account.in_admin_group and role not in (ADMIN, BLOCKED):
             raise Refused(409, f"They're in the admin group of {settings.oidc_name}. Remove them there first.")
+        access = await manage.new_access(account, role, things)
         store.set_role(account.id, role)
+        if access is not None:
+            store.set_access(access)
         log.info("%s changed %s (%s) from %s to %s", request.state.who, account.name, account.id, account.role, role)
         if BLOCKED in (role, account.role):
             await parts.tell()
@@ -279,8 +266,9 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         await parts.tell()
         return JSONResponse({"ok": True, "done": store.account(account.id) is None})
 
-    async def overview(_: Request):
-        return JSONResponse({"parts": await parts.status(), "import_problem": parts.import_problem,
+    async def overview(request: Request):
+        status, sessions_now = await asyncio.gather(parts.status(), manage.sessions(request.state.who))
+        return JSONResponse({"parts": status, "sessions": sessions_now, "import_problem": parts.import_problem,
                              "waiting": [a.id for a in store.accounts() if a.role == "pending"]})
 
     @contextlib.asynccontextmanager
@@ -296,6 +284,11 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         Route("/api/session", api(sign_out, public=True), methods=["DELETE"]),
         Route("/api/overview", api(overview)),
         Route("/api/people", api(people)),
-        Route("/api/people/{id}", api(set_role), methods=["PUT"]),
-        Route("/api/people/{id}", api(delete_person), methods=["DELETE"]),
+        Route("/api/people/{id}", api(set_role, alone=True), methods=["PUT"]),
+        Route("/api/people/{id}", api(delete_person, alone=True), methods=["DELETE"]),
+        Route("/api/setup", api(redeem, public=True, alone=True), methods=["POST"]),
+        *(Route("/api" + path, api(handler, roles=roles or EVERY_ROLE, alone=alone), methods=[method])
+          for method, path, handler, roles, alone in manage.routes()),
+        *(Route(path, page(file, kind)) for path, file, kind in (
+            ("/", "index.html", "text/html"), ("/app.js", "app.js", "text/javascript"), ("/style.css", "style.css", "text/css"))),
     ], middleware=[Middleware(_Guard), Middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)])

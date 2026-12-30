@@ -21,6 +21,7 @@ class Settings:
     listen_host: str = "127.0.0.1"
     port: int = 8780
     public_url: str = ""           # the console's own address, for signing in and for setup codes
+    realtime_url: str = ""         # where devices and programs reach s2s, for setup codes and API keys
     trusted_proxies: str = ""
     parts: tuple[PartSettings, ...] = ()
 
@@ -34,10 +35,13 @@ class Settings:
 
     tell_every: float = 15         # seconds between tries to reach a part that hasn't confirmed
     part_timeout: float = 5
+    setup_lifetime: float = 600    # seconds a setup code works
 
     def __post_init__(self):
         if self.public_url and not self.public_url.startswith(("https://", *LOOPBACK)):
             raise SystemExit("PUBLIC_URL must start with https://")
+        if self.realtime_url and not self.realtime_url.startswith(("wss://", "ws://127.0.0.1:", "ws://localhost:")):
+            raise SystemExit("REALTIME_URL must start with wss://")
         if self.oidc_issuer and not self.oidc_issuer.startswith(("https://", *LOOPBACK)):
             raise SystemExit("OIDC_ISSUER must start with https://")
         if self.oidc_issuer and not self.public_url:
@@ -83,6 +87,7 @@ def from_env() -> Settings:
     return Settings(
         db_path=env("DB_PATH", Settings.db_path), listen_host=env("LISTEN_HOST", "").strip() or "127.0.0.1", port=port,
         public_url=env("PUBLIC_URL", "").strip().rstrip("/"), trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
+        realtime_url=env("REALTIME_URL", "").strip().rstrip("/"),
         parts=tuple(_parts(env)),
         # Without single sign-on it's the only way in, so on unless turned off.
         local_admin=_switch("LOCAL_ADMIN_LOGON", default=not env("OIDC_ISSUER", "").strip()),

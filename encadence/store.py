@@ -22,12 +22,18 @@ CREATE TABLE IF NOT EXISTS people (
 CREATE TABLE IF NOT EXISTS untold (  -- what a part hasn't confirmed yet
   person TEXT NOT NULL, part TEXT NOT NULL, state TEXT NOT NULL, change TEXT NOT NULL, problem TEXT,
   PRIMARY KEY (person, part));
+CREATE TABLE IF NOT EXISTS access (  -- who may use a model, or build with a service. Admins and owners always may.
+  thing TEXT NOT NULL, person TEXT NOT NULL, PRIMARY KEY (thing, person));  -- person '*' is everyone who is approved
+CREATE TABLE IF NOT EXISTS devices (  -- what s2s doesn't know about its keys
+  key TEXT PRIMARY KEY, kind TEXT NOT NULL, phone TEXT UNIQUE);  -- phone: the same device in the tools server
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 VERSION = 1
 
 PENDING, USER, BUILDER, ADMIN, BLOCKED, LEAVING = "pending", "user", "builder", "admin", "blocked", "leaving"
 GIVEN = (USER, BUILDER, ADMIN, BLOCKED)  # what an admin can choose; LEAVING is someone being deleted
+PHONE, SPEAKER, PROGRAM = "phone", "speaker", "program"
+EVERYONE = "*"
 OPEN, GONE = "open", "gone"  # with BLOCKED: what a part can be told about someone
 
 
@@ -186,7 +192,37 @@ class Store:
 
     def _finish(self, person: str):
         if not any(u.person == person for u in self.untold()):
+            self._db.execute("DELETE FROM access WHERE person=? AND EXISTS (SELECT 1 FROM people WHERE id=? AND role=?)", (person, person, LEAVING))
             self._db.execute("DELETE FROM people WHERE id=? AND role=?", (person, LEAVING))
+
+    # Who may use what
+
+    def access(self) -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for r in self._db.execute("SELECT thing, person FROM access"):
+            found.setdefault(r["thing"], set()).add(r["person"])
+        return found
+
+    def set_access(self, access: dict[str, set[str]]):
+        """Replaces all of it, also for what was deleted meanwhile."""
+        with self._together():
+            self._db.execute("DELETE FROM access")
+            self._db.executemany("INSERT INTO access VALUES (?,?)", [(t, p) for t, people in access.items() for p in people])
+
+    # Devices
+
+    def devices(self) -> dict[str, tuple[str, str | None]]:
+        """For each s2s key: what kind of thing has it, and its phone in the tools server."""
+        return {r["key"]: (r["kind"], r["phone"]) for r in self._db.execute("SELECT * FROM devices")}
+
+    def set_device(self, key: str, kind: str, phone: str | None = None):
+        with self._together():
+            if phone:
+                self._db.execute("UPDATE devices SET phone=NULL WHERE phone=?", (phone,))
+            self._db.execute("INSERT OR REPLACE INTO devices VALUES (?,?,?)", (key, kind, phone))
+
+    def forget_device(self, key: str):
+        self._db.execute("DELETE FROM devices WHERE key=?", (key,))
 
     # Settings and the admin password
 

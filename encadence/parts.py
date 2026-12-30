@@ -31,8 +31,10 @@ class Part:
     async def close(self):
         await self._http.aclose()
 
-    async def ask(self, method: str, path: str, person: str, body: dict | None = None, timeout: float | None = None) -> dict:
-        extra = {} if timeout is None else {"timeout": timeout}
+    async def ask(self, method: str, path: str, person: str, body: dict | None = None, timeout: float | None = None,
+                  **more) -> dict:
+        """`more` can be params, or files instead of a body."""
+        extra = more if timeout is None else {**more, "timeout": timeout}
         try:
             r = await self._http.request(method, path, json=body, headers={"Acting-Person": person}, **extra)
         except httpx.HTTPError as e:

@@ -146,11 +146,14 @@ One LLM, STT or TTS service.
   "id": "c_7f3a", "revision": 4, "name": "omnivoice", "owner": null,
   "type": "openai-tts", "url": "http://192.168.1.10:8008", "has_api_key": true,
   "model": "tts-1", "path": "/v1/audio/speech", "sample_rate": null,
-  "max_concurrent": 4, "max_wait_s": 10, "timeout_s": null
+  "max_concurrent": 4, "max_wait_s": 10, "timeout_s": null, "public_only": false
 }
 ```
 
 `type` and the fields for each type are those of `models.yaml`. The type can't be changed later.
+
+**`public_only`** makes s2s reach the service only over `https://` or `wss://`, at an address on the internet, and check that each time it
+connects. The console sets it on every service that a builder adds. `/about` lists `public_only` under `supports` when s2s can do this.
 
 **Changing `url` requires sending the `api_key` again.** Otherwise someone could point a connection at their own server and receive the
 saved key.
@@ -276,5 +279,5 @@ After each step you can test it alone, and an installation that never turns the 
 
 ## Left for later milestones
 
-- Setup codes and the single QR code for a phone (Milestone 4), and enrolling room speakers (Milestone 5).
+- "Scan setup code" in the Android app (Milestone 4), and enrolling room speakers (Milestone 5).
 - Listing the voices a TTS service offers. Until then, the console asks for the voice's name.
