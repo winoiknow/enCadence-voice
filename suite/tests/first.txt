@@ -1,0 +1,15 @@
+where people sign in => https://console.suite.test
+where people sign in => console.suite.test
+for phones and speakers => console.suite.test
+for phones and speakers => voice.suite.test
+for phones => phones.suite.test
+Voice invitations => 
+Where does it run? => 7
+from 1 to 3 => 2
+Number => 2
+single sign-on, for example => n
+not shown): => short
+not shown): => a-long-test-password
+Again: => a-long-test-passwort
+not shown): => a-long-test-password
+Again: => a-long-test-password

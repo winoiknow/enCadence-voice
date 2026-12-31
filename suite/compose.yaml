@@ -1,0 +1,147 @@
+# The enCadence suite. Every release pins the exact version of each part here, so don't edit this file: an update replaces it.
+# Your settings are in .env. For more, see s2s.env, speaker.env and tools.env in the documentation, or add a compose.override.yaml.
+name: encadence
+
+x-common: &common
+  restart: unless-stopped
+  pull_policy: never  # built here, never taken from a registry
+  networks: [encadence]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+services:
+  # The website where everything is managed.
+  console:
+    <<: *common
+    image: encadence/console:1.0.0
+    build: https://github.com/winoiknow/enCadence-voice.git#v1.0.0
+    hostname: encadence-console
+    ports: ["${BIND:-127.0.0.1}:8780:8780"]
+    environment:
+      PUBLIC_URL: https://${CONSOLE_NAME:?run ./encadence setup}
+      REALTIME_URL: wss://${VOICE_NAME:?run ./encadence setup}/v1/realtime
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      S2S_MANAGEMENT_URL: http://s2s:8766
+      S2S_MANAGEMENT_KEY: ${S2S_MANAGEMENT_KEY:?run ./encadence setup}
+      TOOLS_MANAGEMENT_URL: http://tools:8773
+      TOOLS_MANAGEMENT_KEY: ${TOOLS_MANAGEMENT_KEY:?run ./encadence setup}
+      SPEAKER_MANAGEMENT_URL: http://speaker:9101
+      SPEAKER_MANAGEMENT_KEY: ${SPEAKER_MANAGEMENT_KEY:?run ./encadence setup}
+      LOCAL_ADMIN_LOGON: ${LOCAL_ADMIN_LOGON:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
+      OIDC_USER_GROUP: ${OIDC_USER_GROUP:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      TZ: ${TZ:-UTC}
+    volumes: ["console:/data"]
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+
+  # Conversations: listens, asks the assistant, answers.
+  s2s:
+    <<: *common
+    image: encadence/speech2speech:0.9.0
+    build: https://github.com/winoiknow/encadence-speech2speech.git#v0.9.0
+    hostname: encadence-s2s
+    ports: ["${BIND:-127.0.0.1}:8765:8765"]
+    env_file:
+      - defaults/s2s.env
+      - {path: s2s.env, required: false}
+    environment:
+      UNIFIED_SYSTEM_ACCESS: "True"
+      MANAGEMENT_API_KEY: ${S2S_MANAGEMENT_KEY}
+      MANAGEMENT_LISTEN_HOST: 0.0.0.0
+      S2S_SECRETS_KEY: ${S2S_SECRETS_KEY:?run ./encadence setup}
+      SPEAKER_ID_ENABLED: "1"
+      SPEAKER_ID_BASE_URL: http://speaker:9100
+      SPEAKER_ID_API_KEY: ${SPEAKER_SERVICE_KEY:?run ./encadence setup}
+      MTLS_PROXY_SECRET: ${MTLS_PROXY_SECRET:-}
+      CA_URL: ${CA_URL:-}
+      CA_ROOTS: /data/ca-roots.pem
+      CA_KEY_FILE: ${CA_KEY_FILE:-}
+      TZ: ${TZ:-UTC}
+    volumes: ["s2s:/data"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "4", "-o", "/dev/null", "http://127.0.0.1:8766/manage/v1/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      start_interval: 2s
+
+  # Recognizes who is talking.
+  speaker:
+    <<: *common
+    image: encadence/speaker-id:0.9.0
+    build:
+      context: https://github.com/winoiknow/encadence-speech2speech.git#v0.9.0:speaker-id
+      args:
+        TORCH_VARIANT: ${SPEAKER_TORCH:-cpu}
+        INSTALL_PYANNOTE: ${SPEAKER_PYANNOTE:-0}
+    hostname: encadence-speaker
+    ports: ["${SPEAKER_BIND:-127.0.0.1}:9100:9100"]
+    env_file:
+      - {path: speaker.env, required: false}
+    environment:
+      UNIFIED_SYSTEM_ACCESS: "True"
+      MANAGEMENT_API_KEY: ${SPEAKER_MANAGEMENT_KEY}
+      MANAGEMENT_LISTEN_HOST: 0.0.0.0
+      SERVICE_API_KEY: ${SPEAKER_SERVICE_KEY}
+      SESSION_SECRET: ${SPEAKER_SESSION_SECRET:?run ./encadence setup}
+      PUBLIC_BASE_URL: ${SPEAKER_URL:-}
+      HF_HOME: /data/hf
+      TZ: ${TZ:-UTC}
+    volumes: ["speaker:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen as u; u('http://127.0.0.1:9100/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      start_interval: 2s
+
+  # Lets assistants use people's phones.
+  tools:
+    <<: *common
+    image: encadence/device-tools:1.0.0
+    build: https://github.com/winoiknow/encadence-device-tools.git#v1.0.0
+    hostname: encadence-tools
+    ports:
+      - "${BIND:-127.0.0.1}:8771:8771"    # phones, through the reverse proxy
+      - "${AGENT_BIND:-127.0.0.1}:8770:8770"  # assistants such as Hermes. Never publish this one
+    env_file:
+      - {path: tools.env, required: false}
+    environment:
+      PUBLIC_URL: https://${PHONES_NAME:?run ./encadence setup}
+      ALLOWED_HOSTS: ${AGENT_HOSTS:-127.0.0.1,localhost,encadence-tools}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      UNIFIED_SYSTEM_ACCESS: "True"
+      MANAGEMENT_API_KEY: ${TOOLS_MANAGEMENT_KEY}
+      MANAGEMENT_LISTEN_HOST: 0.0.0.0
+      MTLS: ${MTLS:-off}
+      MTLS_PROXY_SECRET: ${MTLS_PROXY_SECRET:-}
+      CA_URL: ${CA_URL:-}
+      CA_ROOTS: /data/ca-roots.pem
+      CA_KEY_FILE: ${CA_KEY_FILE:-}
+      TZ: ${TZ:-UTC}
+    volumes: ["tools:/data"]
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+
+networks:
+  # A reverse proxy or assistant that runs in Docker on this machine can join this one.
+  encadence:
+    name: encadence
+    ipam:
+      config: [{subnet: "${SUBNET:-172.31.250.0/24}"}]
+
+volumes:
+  console:
+  s2s:
+  speaker:
+  tools:

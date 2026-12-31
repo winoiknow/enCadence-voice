@@ -1,0 +1,57 @@
+# enCadence for Traefik 3. Put it in the folder of your file provider (providers.file.directory).
+# "websecure" and "letsencrypt" are the names of your own entry point and certificate resolver.
+http:
+  routers:
+    encadence-console:
+      rule: Host(`@CONSOLE_NAME@`)
+      entryPoints: [websecure]
+      service: encadence-console
+      tls: {certResolver: letsencrypt}
+    encadence-voice:
+      rule: Host(`@VOICE_NAME@`)
+      entryPoints: [websecure]
+      service: encadence-voice
+cert|       middlewares: [encadence-certificate]
+      tls:
+        certResolver: letsencrypt
+cert|         options: encadence
+    encadence-phones:
+      rule: Host(`@PHONES_NAME@`)
+      entryPoints: [websecure]
+      service: encadence-phones
+cert|       middlewares: [encadence-certificate]
+      tls:
+        certResolver: letsencrypt
+cert|         options: encadence
+invite|     encadence-speaker:
+invite|       rule: Host(`@SPEAKER_NAME@`)
+invite|       entryPoints: [websecure]
+invite|       service: encadence-speaker
+invite|       tls: {certResolver: letsencrypt}
+
+  services:
+    encadence-console: {loadBalancer: {servers: [{url: "http://@CONSOLE@"}]}}
+    encadence-voice: {loadBalancer: {servers: [{url: "http://@VOICE@"}]}}
+    encadence-phones: {loadBalancer: {servers: [{url: "http://@PHONES@"}]}}
+invite|     encadence-speaker: {loadBalancer: {servers: [{url: "http://@SPEAKER@"}]}}
+cert| 
+cert|   middlewares:
+cert|     # The order matters: first remove what a visitor may have made up, then add the certificate Traefik checked.
+cert|     encadence-certificate:
+cert|       chain: {middlewares: [encadence-clean, encadence-pass-on]}
+cert|     encadence-clean:
+cert|       headers:
+cert|         customRequestHeaders:
+cert|           X-Forwarded-Tls-Client-Cert: ""
+cert|           X-Client-Cert: ""
+cert|           X-Client-Verify: TRAEFIK
+cert|           X-Client-Proxy: @SECRET@
+cert|     encadence-pass-on:
+cert|       passTLSClientCert: {pem: true}
+cert| 
+cert| tls:
+cert|   options:
+cert|     encadence:
+cert|       clientAuth:
+cert|         caFiles: [/etc/traefik/encadence-ca.pem]  # the CA's root and intermediate, one after the other
+cert|         clientAuthType: VerifyClientCertIfGiven

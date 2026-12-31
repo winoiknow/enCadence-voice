@@ -1,0 +1,10 @@
+# Voice recognition on an NVIDIA graphics card. Turned on by "./encadence setup".
+services:
+  speaker:
+    build:
+      args:
+        TORCH_VARIANT: ${SPEAKER_TORCH:-cu130}
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]

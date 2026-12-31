@@ -279,7 +279,18 @@ released): the Pixel, already paired, was set up again with one code, got its ce
 The library pin and the upstream updates don't depend on the other milestones, so they can be done at any point.
 
 ### 6. Release
-Combined Compose file, setup guide, user guide, backup and restore, and a trial by someone new to it.
+Agreed on 2026-12-31, in this order:
+
+1. **One installer** ([suite](suite/README.md)): prerequisites first, then a script that asks for the rest, writes `.env`, and builds
+   and starts all parts from one Compose file. It also updates to new releases, makes backups and checks the setup. Built and tested on
+   an empty machine.
+2. **Releases** of every part, then the first one of the suite.
+3. **A wiki** in this repository: getting started, configuration, device certificates and issuers in step-ca, reverse proxies (NPM, Nginx,
+   Traefik, Caddy), managing each part in the console and on the command line, troubleshooting, and a short step-ca guide. The other
+   repositories point to it.
+4. **The app's page** with screenshots and animations, and a getting-started section for room speakers.
+
+**Done when:** someone new to it gets from the prerequisites to a first conversation with only the wiki.
 
 ## Risks
 

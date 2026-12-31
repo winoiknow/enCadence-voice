@@ -1,0 +1,37 @@
+# enCadence for Caddy 2.8 or later. Add it to your Caddyfile, then: caddy reload
+# Caddy gets the HTTPS certificates itself.
+@CONSOLE_NAME@ {
+	reverse_proxy @CONSOLE@
+}
+
+@VOICE_NAME@ {
+cert| 	tls {
+cert| 		client_auth {
+cert| 			mode verify_if_given
+cert| 			trust_pool file /etc/caddy/encadence-ca.pem  # the CA's root and intermediate, one after the other
+cert| 		}
+cert| 	}
+	reverse_proxy @VOICE@ {
+cert| 		header_up X-Client-Proxy @SECRET@
+cert| 		header_up X-Client-Verify SUCCESS
+cert| 		header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+	}
+}
+
+@PHONES_NAME@ {
+cert| 	tls {
+cert| 		client_auth {
+cert| 			mode verify_if_given
+cert| 			trust_pool file /etc/caddy/encadence-ca.pem
+cert| 		}
+cert| 	}
+	reverse_proxy @PHONES@ {
+cert| 		header_up X-Client-Proxy @SECRET@
+cert| 		header_up X-Client-Verify SUCCESS
+cert| 		header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+	}
+}
+invite| 
+invite| @SPEAKER_NAME@ {
+invite| 	reverse_proxy @SPEAKER@
+invite| }

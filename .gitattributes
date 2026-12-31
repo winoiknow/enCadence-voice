@@ -1,0 +1,5 @@
+*.sh text eol=lf
+suite/encadence text eol=lf
+suite/**/*.env text eol=lf
+suite/*.yaml text eol=lf
+suite/**/*.tpl text eol=lf
