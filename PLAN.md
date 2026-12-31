@@ -257,8 +257,8 @@ released): the Pixel, already paired, was set up again with one code, got its ce
 ### 5. Room speakers (goal 5)
 - The installer asks for the console's address and a setup code; model, key and certificate follow from that. `voiceagent enroll` does
   the same on a speaker that's already installed. Renewal is automatic.
-- Built and tested locally on 2026-12-30 (branches `certificates` in agent-voice-assistant and `speaker-setup` here), not yet installed.
-  s2s hands out the certificate with the code from Milestone 3. It needs `CA_KEY_FILE`, a provisioner at the CA, and `home` set to `optional`.
+- Built and tested locally on 2026-12-30 (branches `certificates` in agent-voice-assistant and `speaker-setup` here), then installed and confirmed the same day on the existing speaker.
+  s2s hands out the certificate with the code from Milestone 3. It has `CA_KEY_FILE`, the CA has the provisioner `s2s`, and `home` is set to `optional`.
 - Update the upstream parts, on one SBC first:
 
 | Part | Now | Newest | Watch for |
