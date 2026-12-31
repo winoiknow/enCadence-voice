@@ -263,7 +263,7 @@ async function setup(id) {
   if (!s.used && !s.seconds_left) return gone("#devices");
   const speaker = s.kind === "speaker", minutes = Math.ceil(s.seconds_left / 60);
   return h(".panel", null, h("h2", null, `Set up ${s.name}`),
-    !s.used && speaker && [h("p", null, "On a new speaker, the installer asks for these:"), h("div", null, h("p.name", null, "Setup code"), h("p", null, h("code.big", null, s.code)),
+    !s.used && speaker && [h("p", null, "On a new speaker, the installer asks for these after a few minutes:"), h("div", null, h("p.name", null, "Setup code"), h("p", null, h("code.big", null, s.code)),
       h("p.name", null, "Console address"), h("p", null, h("code", null, s.server))),
       copyable("Already installed? Run this on it", `~/agent-voice-assistant/.venv/bin/voiceagent enroll ${s.server} ${s.code}`), soft(`The code works once, for ${minutes} more minutes.`)],
     !s.used && !speaker && [h("p", null, "On the phone, open Voice Assistant, then tap ", h("b", null, "Scan setup code"), "."), h("img.qr", { src: s.qr, alt: "Setup QR code" }),

@@ -259,6 +259,8 @@ released): the Pixel, already paired, was set up again with one code, got its ce
   the same on a speaker that's already installed. Renewal is automatic.
 - Built and tested locally on 2026-12-30 (branches `certificates` in agent-voice-assistant and `speaker-setup` here), then installed and confirmed the same day on the existing speaker.
   s2s hands out the certificate with the code from Milestone 3. It has `CA_KEY_FILE`, the CA has the provisioner `s2s`, and `home` is set to `optional`.
+- Fresh install tested on 2026-12-30 in a clean Ubuntu 24.04 container (x86, with a stand-in console, s2s and CA): install, certificate,
+  connection, update and uninstall all work. The ARM packages were only checked to exist. Not tested: real hardware from an empty SD card.
 - Upstream parts, checked on 2026-12-30:
 
 | Part | In use | Newest | Decision |
