@@ -3,6 +3,7 @@
 import contextlib
 
 import pytest
+from conftest import until
 
 pytestmark = pytest.mark.anyio
 
@@ -256,6 +257,57 @@ async def test_voices_need_the_persons_own_agreement(site):
         local = s.visitor()
         await local.password()
         assert (await local.go("/api/voices", "POST", {"name": "X", "agree": True})).status_code == 409
+
+
+async def test_an_admin_adds_someone_who_is_there(site):
+    async with home(site) as s:
+        there = {"name": "Grandpa", "in_person": True}
+        assert (await s.jo.go("/api/voices", "POST", {**there, "agree": True})).status_code == 403
+        assert (await s.alex.go("/api/voices", "POST", there)).status_code == 400 and not changes(s.speaker)
+        voice = (await s.alex.go("/api/voices", "POST", {**there, "agree": True})).json()["id"]
+        assert changes(s.speaker)[-1][2] == {"name": "Grandpa", "owner": None, "consent": {"given_by": f"in-person:{s.id['alex']}"}}
+        seen, = (await s.alex.go("/api/voices")).json()["items"]
+        assert seen["enrolled_by"] == "alex" and seen["can_record"] and not seen["mine"]
+        assert await names(s.jo, "voices") == set()
+        path = f"/api/voices/{voice}"
+        assert (await s.alex.go(path + "/samples", "POST", {})).status_code == 201
+        assert (await s.jo.go(path + "/samples", "POST", {})).status_code == 404
+        # Linked to an account, it's that person's: nobody else can add to it.
+        assert (await s.alex.go(path, "PATCH", {"revision": 1, "owner": s.id["jo"]})).status_code == 200
+        assert (await s.alex.go(path + "/samples", "POST", {})).status_code == 403
+        assert (await s.jo.go(path + "/samples", "POST", {})).status_code == 201
+        # Saving it again is fine, but nobody gets a second voice.
+        assert (await s.alex.go(path, "PATCH", {"revision": 2, "owner": s.id["jo"]})).status_code == 200
+        other = s.speaker.add("voices", name="Someone")["id"]
+        assert (await s.alex.go(f"/api/voices/{other}", "PATCH", {"revision": 1, "owner": s.id["jo"]})).status_code == 409
+        assert (await s.alex.go("/api/invites", "POST", {"name": "X", "voice": voice})).status_code == 400
+        # The admin password alone is enough too.
+        local = s.visitor()
+        await local.password()
+        assert (await local.go("/api/voices", "POST", {"name": "Guest", "in_person": True, "agree": True})).status_code == 201
+
+
+async def test_agents_may_use_a_phone_as_soon_as_it_has_paired(site):
+    async with home(site) as s:
+        await s.allow("jo", s.model["home"])
+        agent = {n: s.tools.add("assistants", name=n, phones=["old"])["id"] for n in ("Skylar", "Home")}
+        body = {"name": "Jo's Pixel", "models": [s.model["home"]], "tools": ["show_map"]}
+        assert (await s.jo.go("/api/setups", "POST", {**body, "agents": []})).status_code == 403
+        body["owner"] = s.id["jo"]
+        assert (await s.alex.go("/api/setups", "POST", {**body, "agents": ["gone"]})).status_code == 409
+        path = "/api/setups/" + (await s.alex.go("/api/setups", "POST", {**body, "agents": [agent["Skylar"]]})).json()["id"]
+        assert (await scan(s, (await s.alex.go(path)).json()["code"])).status_code == 201
+        used = (await s.alex.go(path)).json()
+        assert used["agents"] == ["Skylar"] and not used["agents_ready"]
+        # Someone else changes the agent just then: it's tried again.
+        s.tools.problem = {("PATCH", "assistants"): (409, "changed", "Someone changed this")}
+        phone = s.tools.add("phones", name="Jo's Pixel", owner=s.id["jo"], tools=["show_map"], online=True)["id"]
+        await until(lambda: any(c[0] == "PATCH" for c in s.tools.calls))
+        s.tools.problem = None
+        agents = s.tools.items["assistants"]
+        await until(lambda: phone in agents[agent["Skylar"]]["phones"])
+        assert agents[agent["Skylar"]]["phones"] == ["old", phone] and agents[agent["Home"]]["phones"] == ["old"]
+        assert (await s.alex.go(path)).json()["agents_ready"]
 
 
 async def test_activity_shows_only_ones_own_phones(site):
