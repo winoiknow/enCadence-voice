@@ -39,6 +39,9 @@ mix-ups, no pauses in the speech. Seconds from the end of the question to the fi
 
 ## Parts
 
+On 2026-12-31 the repositories were renamed on GitHub: `encadence-speech2speech`, `encadence-device-tools`, `encadence-mobile-assistant`
+(the Android app) and `encadence-smart-speaker` (agent-voice-assistant). Folders and installed programs keep their names, which this plan uses.
+
 | Part | Repository | Job |
 |---|---|---|
 | speech2speech (s2s) | public | Runs conversations |
