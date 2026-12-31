@@ -280,5 +280,5 @@ After each step you can test it alone, and an installation that never turns the 
 
 ## Left for later milestones
 
-- Enrolling room speakers (Milestone 5).
+- Room speakers with several models choose one in their own configuration.
 - Listing the voices a TTS service offers. Until then, the console asks for the voice's name.

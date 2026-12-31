@@ -221,6 +221,25 @@ async def test_one_setup_code_for_everything(site):
         assert len((await s.jo.go("/api/devices")).json()["items"]) == 1
 
 
+async def test_a_setup_code_for_a_room_speaker(site):
+    async with home(site) as s:
+        await s.allow("jo", s.model["home"])
+        body = {"name": "Kitchen", "models": [s.model["home"]], "kind": "speaker"}
+        assert (await s.jo.go("/api/setups", "POST", {**body, "kind": "program"})).status_code == 400
+        assert (await s.jo.go("/api/setups", "POST", {**body, "tools": ["show_map"]})).status_code == 400
+        path = "/api/setups/" + (await s.jo.go("/api/setups", "POST", body)).json()["id"]
+        shown = (await s.jo.go(path)).json()
+        assert shown["kind"] == "speaker" and shown["code"] and "qr" not in shown and not shown["phone_actions"]
+        assert (await scan(s, shown["code"])).status_code == 400 and not s.s2s.items["keys"]  # a phone can't use it up
+        r = await s.visitor().go("/api/setup", "POST", {"code": shown["code"], "kind": "speaker"})
+        assert r.status_code == 201 and r.json()["tools"] is None and r.json()["realtime"]["models"] == ["home"]
+        assert not changes(s.tools)
+        device, = (await s.jo.go("/api/devices")).json()["items"]
+        assert device["kind"] == "speaker" and device["owner"] == s.id["jo"] and (await s.jo.go(path)).json()["used"]
+        s.tools.add("phones", name="Kitchen", owner=s.id["jo"], tools=[], online=True)
+        assert len((await s.jo.go("/api/devices")).json()["items"]) == 2  # a phone of that name is another device
+
+
 async def test_setup_codes_that_no_longer_count(site):
     async with home(site) as s:
         await s.allow("jo", s.model["home"])

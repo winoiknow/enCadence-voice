@@ -43,7 +43,7 @@ MODEL_FIELDS = {"name", *SERVICES, "voice", "speed", "speakers", "certificates",
 
 @dataclass
 class Setup:
-    """A code that sets up one phone. Only in memory: after a restart, make a new one."""
+    """A code that sets up one phone or room speaker. Only in memory: after a restart, make a new one."""
     id: str
     code: str
     name: str
@@ -56,6 +56,7 @@ class Setup:
     phone: str | None = None
     agents: dict[str, str] = field(default_factory=dict)  # which may use the phone, with their names
     agents_ready: bool = False
+    kind: str = PHONE
 
 
 def _names(ids, items: dict) -> str:
@@ -303,7 +304,7 @@ class Manage:
         first = models.get(made["models"][0], {}).get("name")
         return {"id": made["id"], "name": made["name"], "key": made["key"], "url": self.settings.realtime_url or None, "model": first}
 
-    # Keys: for programs, and for room speakers until they can use a setup code
+    # Keys: for programs, and for room speakers that can't use a setup code
 
     @staticmethod
     def builders_only(who: Visitor):
@@ -337,7 +338,7 @@ class Manage:
             del self.setups[s.id]
 
     def setup_view(self, s: Setup) -> dict:
-        return {"id": s.id, "name": s.name, "owner": s.owner, "owner_name": self.person_name(s.owner), "used": s.key is not None,
+        return {"id": s.id, "name": s.name, "owner": s.owner, "owner_name": self.person_name(s.owner), "used": s.key is not None, "kind": s.kind,
                 "seconds_left": max(0, round(s.expires - time.monotonic()))}
 
     def the_setup(self, request: Request) -> Setup:
@@ -348,7 +349,12 @@ class Manage:
         return s
 
     async def add_setup(self, request: Request):
-        who, data = request.state.who, _only(await read_body(request), {"name", "owner", "models", "tools", "agents"})
+        who, data = request.state.who, _only(await read_body(request), {"name", "owner", "models", "tools", "agents", "kind"})
+        kind = data.get("kind", PHONE)
+        if kind not in (PHONE, SPEAKER):
+            raise Refused(400, "That isn't a kind of device.", "kind")
+        if kind == SPEAKER and {"tools", "agents"} & set(data):
+            raise Refused(400, "That's only for phones.", "kind")
         if "agents" in data and not who.admin:
             raise Refused(403, "Only an admin can choose which agents may use a phone.", "agents")
         if not (self.settings.public_url and self.settings.realtime_url):
@@ -370,7 +376,7 @@ class Manage:
         self.forget_old_setups()
         code = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
         s = Setup(secrets.token_hex(8), code, name, owner and owner.id, wanted, _strings(data.get("tools", []), "tools"),
-                  time.monotonic() + self.settings.setup_lifetime, agents={a: known[a]["name"] for a in agents})
+                  time.monotonic() + self.settings.setup_lifetime, agents={a: known[a]["name"] for a in agents}, kind=kind)
         self.setups[s.id] = s
         return JSONResponse(self.setup_view(s), 201)
 
@@ -384,32 +390,36 @@ class Manage:
         else:
             shown = "-".join(s.code[i:i + 4] for i in range(0, CODE_LENGTH, 4))
             link = f"voiceassistant://setup?server={self.settings.public_url.replace(':', '%3A').replace('/', '%2F')}&code={s.code}"
-            found |= {"code": shown, "server": self.settings.public_url.removeprefix("https://"),
-                      "qr": segno.make(link, error="m").svg_data_uri(scale=5, border=3, light="#fff")}
-        return JSONResponse({**self.setup_view(s), "phone_actions": self.has("tools"),
+            found |= {"code": shown, "server": self.settings.public_url.removeprefix("https://")}
+            if s.kind == PHONE:  # speakers have no camera
+                found |= {"qr": segno.make(link, error="m").svg_data_uri(scale=5, border=3, light="#fff")}
+        return JSONResponse({**self.setup_view(s), "phone_actions": s.kind == PHONE and self.has("tools"),
                              "agents": list(s.agents.values()), "agents_ready": s.agents_ready, **found})
 
     async def cancel_setup(self, request: Request):
         s = self.the_setup(request)
         if s.key:
-            raise Refused(409, "A phone has already used this code. Remove the phone under Devices instead.")
+            raise Refused(409, "This code was already used. Remove the device under Devices instead.")
         del self.setups[s.id]
         return JSONResponse({"ok": True})
 
     async def redeem(self, request: Request):
-        """The phone gets its own key and a pairing code for the tools server, both made at this moment."""
+        """The device gets its own key, and a phone also a pairing code for the tools server, made at this moment."""
         self.forget_old_setups()
-        given = (await read_body(request)).get("code")
+        body = await read_body(request)
+        given = body.get("code")
         given = re.sub(r"[\s-]", "", given).upper() if isinstance(given, str) else ""
         s = next((s for s in self.setups.values() if secrets.compare_digest(s.code.encode(), given.encode()) and not s.key), None)
         if s is None:
             raise Refused(403, "This code isn't valid. It works once, for a few minutes. Ask for a new one.")
+        if body.get("kind", PHONE) != s.kind:  # the code stays good for the right device
+            raise Refused(400, "This code is for a room speaker." if s.kind == SPEAKER else "This code is for a phone.")
         owner, who = self.owner(s.owner), VISITOR
         models, phones = await self.items("s2s", "models", who), await self.items("tools", "phones", who)
         self.check_models(owner, s.models, models, self.store.access())  # it may have changed since
         made = await self.ask("s2s", "POST", "keys", who, {"name": s.name, "owner": s.owner, "models": s.models})
         tools = None
-        if self.has("tools"):
+        if s.kind == PHONE and self.has("tools"):
             try:
                 pairing = await self.ask("tools", "POST", "pairings", who, {"name": s.name, "owner": s.owner, "tools": s.tools})
                 tools = {"server": pairing["server"], "code": pairing["code"]}
@@ -417,7 +427,7 @@ class Manage:
                 await self.ask("s2s", "DELETE", f"keys/{made['id']}", who)  # so the code can be tried again
                 raise
         s.key, s.phones_before = made["id"], set(phones)
-        self.store.set_device(made["id"], PHONE)
+        self.store.set_device(made["id"], s.kind)
         if tools and s.agents:
             task = asyncio.create_task(self.let_agents_use(s))
             self.waiting.add(task)
@@ -450,7 +460,7 @@ class Manage:
     def find_new_phones(self, phones: dict):
         """Which phone used which setup code. Its certificate tells too, but not every installation uses them."""
         for s in self.setups.values():
-            if s.key and not s.phone:
+            if s.key and s.kind == PHONE and not s.phone:
                 taken = {phone for _, phone in self.store.devices().values()}
                 new = [p for p in phones.values() if p["id"] not in s.phones_before | taken and (p["name"], p["owner"]) == (s.name, s.owner)]
                 if len(new) == 1:
