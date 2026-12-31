@@ -4,16 +4,16 @@ One place to manage a family's or small organization's voice assistants: who may
 LLM, STT and TTS each device talks to, and which devices are trusted.
 
 Status, 2026-12-29: Milestone 0 (s2s 0.7.1) is done: installed, and tested with the phone and the speaker talking at once.
-Milestone 1: the s2s part (0.8.0) is merged and installed on .21 with the models `skylar` and `home`; the phone and the speaker
+Milestone 1: the s2s part (0.8.0) is merged and installed on the server with the models `skylar` and `home`; the phone and the speaker
 were tested on different models at once. Tests 1 and 2 pass: nothing crossed,
-and s2s adds about 0.15 s whether 1 or 16 callers talk (measured on the PC, not on .21). Tests 3 and 4 pass
-with the real services on .21, results below. Each assistant now has its own Device Tools key, limited to chosen phones:
+and s2s adds about 0.15 s whether 1 or 16 callers talk (measured on the PC, not on the server). Tests 3 and 4 pass
+with the real services on the server, results below. Each assistant now has its own Device Tools key, limited to chosen phones:
 `skylar` reaches the Pixel 8 Pro, `home` has no key, and the shared key is off. **Milestone 1 is done.**
-Milestone 2: the s2s part (0.9.0) is merged and installed on 192.168.1.21 since 2026-12-30. Voice tests passed and `models.yaml` is deleted. The Device Tools Server part is built and tested on its branch `management-api`, merged and installed on 192.168.1.36 with the switch off:
+Milestone 2: the s2s part (0.9.0) is merged and installed on 192.168.1.10 since 2026-12-30. Voice tests passed and `models.yaml` is deleted. The Device Tools Server part is built and tested on its branch `management-api`, merged and installed on 192.168.1.11 with the switch off:
 turning it on closes single sign-on on the admin page, so that waits for the console. speaker-id's part (0.7.0) is merged
-and installed on 192.168.1.21, with its switch off for the same reason. The shared test in [tests](tests/README.md) passes for all three
+and installed on 192.168.1.10, with its switch off for the same reason. The shared test in [tests](tests/README.md) passes for all three
 parts, so Milestone 2 is done. Milestone 3 is built and tested on the
-branches `realtime-certificates`: merged in speech2speech (PR #21) and installed on 192.168.1.21 on
+branches `realtime-certificates`: merged in speech2speech (PR #21) and installed on 192.168.1.10 on
 2026-12-30, `skylar` set to `optional`, tested with the Pixel: green badge, its key alone
 refused. The Android part is merged too (PR #9), not yet released.
 
@@ -70,7 +70,7 @@ different backends per connection. Problems to fix, most important first:
 | # | Finding | Evidence |
 |---|---|---|
 | 1 | **Devices that connect at nearly the same time get each other's cancel control.** Interrupting one can then cut off another's reply, and the first one's own reply keeps generating. No words cross. Likely when all speakers reconnect after a restart. | Ran the real builder: 2 sessions 0 to 100 ms apart were miswired in all 40 tries; 300 ms apart, in none of 10. `build_session_pipeline` writes each session's controls into shared settings, and connections are built in parallel. |
-| 2 | **`/v1/sessions` needs no key and answers from `realtime.anteon.group`.** `/v1/usage` has no key check either. They show when someone talks and how much, not what they say. | Requested `/v1/sessions` without a key: 200 |
+| 2 | **`/v1/sessions` needs no key and answers from `voice.example.com`.** `/v1/usage` has no key check either. They show when someone talks and how much, not what they say. | Requested `/v1/sessions` without a key: 200 |
 | 3 | **What people say goes to the server log**, at the normal log level. | `remote_openai_stt_handler.py:156`, `transcription_notifier.py:96` |
 | 4 | **Voice names are shared by everyone.** One speaker list serves all calls, so one person's agent could be told another person's name. | `HandlerFactory.speaker_client` |
 | 5 | **Hermes mode, LLM warm-up and the limits on simultaneous requests apply to the whole server.** A slow service used by one model would hold up the others, and a waiting turn waits forever. | `_backend_is_hermes`, `_warmed`, `utils/concurrency.py` |
@@ -86,8 +86,8 @@ The existing s2s tests: 498 pass, 1 fails on Windows only (it checks Linux file 
 
 | Host | Runs |
 |---|---|
-| 192.168.1.21 (`ealborn`, RTX 3060 12 GB) | s2s and speaker-id (compose stack in `~/speech2speech`, code same as `main`), OmniVoice on port 8008 |
-| 192.168.1.36 (`stephen`) | Device Tools Server, Hermes |
+| 192.168.1.10 (RTX 3060 12 GB) | s2s and speaker-id (compose stack in `~/speech2speech`, code same as `main`), OmniVoice on port 8008 |
+| 192.168.1.11 | Device Tools Server, Hermes |
 
 - The live voice comes from **MiniMax**, not OmniVoice. The s2s setting for the self-hosted TTS still points at port 9090, where nothing runs.
 - **s2s can't use OmniVoice yet.** s2s calls `/v1/audio/speech/stream`; OmniVoice offers only the standard `/v1/audio/speech`.
@@ -235,7 +235,7 @@ for both applications.
 **API keys** are for programs that are neither a phone nor a room speaker, such as a phone system. In s2s they are ordinary keys; the
 console remembers that they belong to no device. They need a model whose certificates are `off` or `optional`.
 
-Light and dark follow the system, as on the tools server's page. The console's address is `encadence.anteon.group`, internal for now, port 8780.
+Light and dark follow the system, as on the tools server's page. The console's address is `encadence.example.com`, internal for now, port 8780.
 
 **Design (2026-12-30, look and feel agreed):**
 - **A device** is one row, joined from its s2s key and its phone in the tools server. They belong together when the key is tied to a
@@ -252,7 +252,7 @@ Light and dark follow the system, as on the tools server's page. The console's a
 
 **Built so far** (`encadence/`, 35 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
 blocking, deleting, takeover, devices, setup codes, agents, models, backend services, API keys, voices, activity and status, for all three
-roles. Installed on 192.168.1.21 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app (PR #10, not yet
+roles. Installed on 192.168.1.10 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app (PR #10, not yet
 released): the Pixel, already paired, was set up again with one code, got its certificate, and talked and opened a map.
 
 **Done when:** a new person is approved, gets a model and sets up a phone from one QR code without editing a file.
@@ -279,7 +279,18 @@ released): the Pixel, already paired, was set up again with one code, got its ce
 The library pin and the upstream updates don't depend on the other milestones, so they can be done at any point.
 
 ### 6. Release
-Combined Compose file, setup guide, user guide, backup and restore, and a trial by someone new to it.
+Agreed on 2026-12-31, in this order:
+
+1. **One installer** ([suite](suite/README.md)): prerequisites first, then a script that asks for the rest, writes `.env`, and builds
+   and starts all parts from one Compose file. It also updates to new releases, makes backups and checks the setup. Built and tested on
+   an empty machine.
+2. **Releases** of every part, then the first one of the suite.
+3. **A wiki** in this repository: getting started, configuration, device certificates and issuers in step-ca, reverse proxies (NPM, Nginx,
+   Traefik, Caddy), managing each part in the console and on the command line, troubleshooting, and a short step-ca guide. The other
+   repositories point to it.
+4. **The app's page** with screenshots and animations, and a getting-started section for room speakers.
+
+**Done when:** someone new to it gets from the prerequisites to a first conversation with only the wiki.
 
 ## Risks
 
@@ -297,4 +308,4 @@ Choosing the agent by recognizing the voice, usage billing, several s2s servers,
 
 - Shared room speakers use the Hermes profile `home`. It is unused so far, so it is also the second endpoint for tests.
 - Builders can't enter their own server addresses. Changed on 2026-12-30: they can, at public addresses.
-- s2s, speaker-id and OmniVoice run on 192.168.1.21; SSH access works.
+- s2s, speaker-id and OmniVoice run on 192.168.1.10; SSH access works.

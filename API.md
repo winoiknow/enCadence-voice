@@ -22,7 +22,7 @@ the s2s part is being built. [PLAN.md](PLAN.md) explains why each part gets its 
 | Device Tools Server | `http://…:8773/manage/v1` | its admin page |
 | speaker-id | `http://…:9101/manage/v1` | its enroll page |
 
-The three ports are free on 192.168.1.21 and 192.168.1.36.
+The three ports are free on 192.168.1.10 and 192.168.1.11.
 
 ## Rules for every part
 
@@ -175,7 +175,7 @@ What a device talks to.
 {
   "id": "m_19c2", "revision": 2, "name": "home", "owner": null,
   "llm": "c_02bd", "stt": "c_9e10", "tts": "c_7f3a",
-  "voice": "stephen", "speed": 1.0, "stream_batch_sentences": null,
+  "voice": "anna", "speed": 1.0, "stream_batch_sentences": null,
   "speakers": "all"
 }
 ```
@@ -274,8 +274,8 @@ After each step you can test it alone, and an installation that never turns the 
 
 ## Decided on 2026-12-29
 
-1. **The console runs on 192.168.1.21**, next to s2s and speaker-id. Provider keys then never cross the network, and only the tools
-   server on 192.168.1.36 needs HTTPS through NPMPlus.
+1. **The console runs on 192.168.1.10**, next to s2s and speaker-id. Provider keys then never cross the network, and only the tools
+   server on 192.168.1.11 needs HTTPS through NPMPlus.
 2. **Blocking someone also stops their phones.** Until now the tools server kept them working until an admin removed them.
 
 ## Left for later milestones

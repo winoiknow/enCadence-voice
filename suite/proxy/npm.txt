@@ -1,0 +1,22 @@
+enCadence for Nginx Proxy Manager and NPMPlus
+
+Make these proxy hosts. For each: scheme http, turn on "Websockets Support" if it's there, and under SSL or TLS choose a
+certificate for the name and turn on "Force SSL" or "Force HTTPS".
+
+  @CONSOLE_NAME@   to   @CONSOLE@
+  @VOICE_NAME@   to   @VOICE@
+  @PHONES_NAME@   to   @PHONES@
+invite|   @SPEAKER_NAME@   to   @SPEAKER@
+
+If recording a voice fails with "413", put this in the console's advanced settings:  client_max_body_size 30m;
+cert| 
+cert| Device certificates, with NPMPlus:
+cert| 
+cert| 1. Under Certificates, add an "mTLS Certificate" with one file that holds the CA's root and intermediate, one after the other.
+cert| 2. For @VOICE_NAME@ and @PHONES_NAME@, choose it on the TLS tab, and turn on "Make mTLS Optional".
+cert| 3. For the same two, click the gear without a label next to the forwarding address, and add these lines. In the box for the
+cert|    whole server they do nothing.
+cert| 
+cert|      proxy_set_header X-Client-Proxy  @SECRET@;
+cert|      proxy_set_header X-Client-Verify $ssl_client_verify;
+cert|      proxy_set_header X-Client-Cert   $ssl_client_escaped_cert;

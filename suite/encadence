@@ -1,0 +1,690 @@
+#!/usr/bin/env bash
+# Sets up, updates and looks after the enCadence suite. "./encadence help" lists the commands.
+set -euo pipefail
+umask 077
+
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+DIR=${ENCADENCE_DIR:-$HERE}
+RELEASES=${ENCADENCE_RELEASES:-https://github.com/winoiknow/enCadence-voice/releases}
+DOCS=https://github.com/winoiknow/enCadence-voice/wiki
+PARTS=(console s2s speaker tools)
+# What a release brings. Everything else in the folder is yours.
+RELEASE_FILES=(VERSION compose.yaml compose.gpu.yaml encadence defaults proxy step-ca)
+KEEP_BACKUPS=3  # of those made before updates
+START_WITHIN=${ENCADENCE_START_WITHIN:-300}
+YES=
+
+# ── Talking ────────────────────────────────────────────────────────────────
+
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' N=$'\e[0m'; else B='' G='' Y='' R='' D='' N=''; fi
+say()   { printf '%s\n' "$*"; }
+title() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
+good()  { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+warn()  { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+bad()   { printf '  %s✗%s %s\n' "$R" "$N" "$*"; }
+die()   { printf '%s%s%s\n' "$R" "$*" "$N" >&2; exit 1; }
+
+# ask KEY "question" [check]: Enter keeps what's there. The check prints why an answer won't do.
+ask() {
+  local key=$1 question=$2 check=${3:-} answer why
+  while :; do
+    if [ -n "$YES" ]; then answer=${V[$key]:-}
+    else read -rp "$question${V[$key]:+ ${D}[${V[$key]}]${N}}: " answer || die "Stopped. Nothing was changed."; answer=${answer:-${V[$key]:-}}
+    fi
+    answer=$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$answer")
+    why=$([[ $answer == *"'"* ]] && echo "It can't contain a ' character." || { [ -z "$check" ] || "$check" "$answer"; })
+    [ -z "$why" ] && { V[$key]=$answer; return; }
+    [ -n "$YES" ] && die "$key: $why"
+    warn "$why"
+  done
+}
+
+# yes "question" [y|n]: the second is what Enter means
+yes() {
+  local answer standard=${2:-n}
+  [ -n "$YES" ] && { [ "$standard" = y ]; return; }
+  read -rp "$1 $([ "$standard" = y ] && echo '[Y/n]' || echo '[y/N]') " answer || die "Stopped."
+  [[ ${answer:-$standard} =~ ^[Yy] ]]
+}
+
+choose() {  # choose KEY "question" value "text" value "text" …
+  local key=$1 question=$2 answer i=0 standard=1; shift 2
+  local -a values=()
+  say "$question"
+  while [ $# -gt 0 ]; do
+    values+=("$1"); i=$((i + 1)); say "  $i) $2"
+    [ "${V[$key]:-}" = "$1" ] && standard=$i
+    shift 2
+  done
+  while :; do
+    if [ -n "$YES" ]; then answer=$standard; else read -rp "Number ${D}[$standard]${N}: " answer || die "Stopped. Nothing was changed."; fi
+    answer=${answer:-$standard}
+    [[ $answer =~ ^[0-9]+$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le $i ] && { V[$key]=${values[$((answer - 1))]}; return; }
+    warn "Type a number from 1 to $i."
+  done
+}
+
+filled() { [ -n "$1" ] || echo "This is needed."; }
+url()    { [[ $1 =~ ^https://[^[:space:]]+$ ]] || echo "It has to start with https://"; }
+ip()     { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || $1 =~ ^[0-9a-fA-F:]*:[0-9a-fA-F:]+$ ]] || echo "That isn't an IP address."; }
+name()   {
+  local other
+  [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$ ]] || { echo "Type only the name in small letters, such as console.example.com, without https://"; return; }
+  for other in CONSOLE_NAME VOICE_NAME PHONES_NAME SPEAKER_NAME; do
+    [ "$other" != "$ASKING" ] && [ "${TAKEN[$other]:-}" = "$1" ] && echo "Each needs its own name."
+  done
+  return 0
+}
+name_or_none() { [ -z "$1" ] || [ "$1" = none ] || name "$1"; }
+
+# ── .env ───────────────────────────────────────────────────────────────────
+
+declare -A V=() TAKEN=()
+ASKING=
+
+load_env() {
+  local line key value
+  V=()
+  [ -f "$DIR/.env" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+    key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]%$'\r'}
+    [[ $value =~ ^\'(.*)\'$ || $value =~ ^\"(.*)\"$ ]] && value=${BASH_REMATCH[1]}
+    V[$key]=$value
+  done < "$DIR/.env"
+}
+
+write_env() {
+  local file=${1:-$DIR/.env} key
+  {
+    echo "# Written by ./encadence setup, which you can run again to change it. Keep this file private: it holds every key."
+    section "Names, all with HTTPS through your reverse proxy" CONSOLE_NAME VOICE_NAME PHONES_NAME SPEAKER_NAME SPEAKER_URL
+    section "Where the reverse proxy is, and which address of this machine it reaches" PROXY PROXY_IP BIND TRUSTED_PROXIES SPEAKER_BIND SUBNET
+    section "Where your assistants run, such as Hermes" AGENT AGENT_BIND AGENT_HOSTS
+    section "Single sign-on. LOCAL_ADMIN_LOGON=True lets the admin password work as well" OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ADMIN_GROUP OIDC_USER_GROUP OIDC_NAME LOCAL_ADMIN_LOGON
+    section "Device certificates. ./encadence certificates sets these up" MTLS CA_URL CA_KEY_FILE MTLS_PROXY_SECRET
+    section "Voice recognition" COMPOSE_FILE SPEAKER_TORCH SPEAKER_PYANNOTE
+    section "Keys the parts use among themselves. Losing S2S_SECRETS_KEY means entering your services' API keys again" S2S_SECRETS_KEY S2S_MANAGEMENT_KEY TOOLS_MANAGEMENT_KEY SPEAKER_MANAGEMENT_KEY SPEAKER_SERVICE_KEY SPEAKER_SESSION_SECRET
+    section "Time zone" TZ
+    local -a own=(); for key in "${!V[@]}"; do [[ " ${WRITTEN[*]} " == *" $key "* ]] || own+=("$key"); done
+    if [ ${#own[@]} -gt 0 ]; then section "Your own additions" "${own[@]}"; fi
+  } > "$file.new"
+  mv "$file.new" "$file"
+}
+WRITTEN=()
+section() {
+  local key; printf '\n# %s\n' "$1"; shift
+  for key in "$@"; do
+    WRITTEN+=("$key")
+    # Compose treats an empty COMPOSE_FILE as "no file", so leave it out.
+    if [ -n "${V[$key]:-}" ] || [ "$key" != COMPOSE_FILE ]; then printf "%s='%s'\n" "$key" "${V[$key]:-}"; fi
+  done
+}
+
+make_keys() {
+  local key
+  for key in S2S_SECRETS_KEY S2S_MANAGEMENT_KEY TOOLS_MANAGEMENT_KEY SPEAKER_MANAGEMENT_KEY SPEAKER_SERVICE_KEY SPEAKER_SESSION_SECRET MTLS_PROXY_SECRET; do
+    # Without certificates the proxy secret stays empty: s2s would ask for a CA.
+    [ "$key" = MTLS_PROXY_SECRET ] && [ "${V[MTLS]:-off}" = off ] && continue
+    [ -n "${V[$key]:-}" ] || V[$key]=$(openssl rand -hex 32)
+  done
+}
+
+# ── Docker ─────────────────────────────────────────────────────────────────
+
+compose() { docker compose --project-directory "$DIR" --progress "${PROGRESS:-auto}" "$@"; }
+installed() { [ -f "$DIR/.env" ] || die "The suite isn't set up yet. Run ./encadence setup"; cd "$DIR"; load_env; }
+version() { cat "$1/VERSION"; }
+free_gb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}'; }
+
+check_machine() {
+  local problem='' tool port busy memory disk
+  title "Checking this machine"
+  for tool in docker curl openssl tar flock; do command -v "$tool" >/dev/null || { bad "$tool is missing"; problem=1; }; done
+  [ -z "$problem" ] || die "Install what's missing, then run this again."
+  docker info >/dev/null 2>&1 || die "Docker isn't running, or you may not use it. Try: sudo usermod -aG docker $(id -un), then sign out and in again."
+  docker compose version --short 2>/dev/null | awk -F'[.v]' '{ if ($1 == "") $1 = $2 }; END { exit !($1 > 2 || $0 ~ /2\.(2[4-9]|[3-9][0-9])/) }' \
+    || die "Docker Compose 2.24 or later is needed. See https://docs.docker.com/engine/install/"
+  good "Docker $(docker version --format '{{.Server.Version}}'), Compose $(docker compose version --short)"
+  memory=$(awk '/MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo)
+  if [ "$memory" -ge 4 ]; then good "$memory GB of memory"; else warn "$memory GB of memory. 4 GB or more is better: voice recognition alone takes over 1 GB"; fi
+  disk=$(free_gb "$DIR")
+  if [ "$disk" -ge 20 ]; then good "$disk GB free"; elif [ "$disk" -ge 12 ]; then warn "$disk GB free. An update needs room for old and new versions, so 20 GB is better"; else die "Only $disk GB free. The suite needs at least 12 GB."; fi
+  if [ -z "$(docker ps -q --filter label=com.docker.compose.project=encadence)" ]; then
+    busy=$(for port in 8765 8770 8771 8780 9100; do [ -n "$(ss -Hltn "sport = :$port" 2>/dev/null)" ] && printf ' %s' "$port"; done; true)
+    [ -z "$busy" ] || die "Something else on this machine already uses port$busy. Stop it first; \"ss -ltnp\" shows what it is."
+    good "The ports it needs are free"
+  fi
+}
+
+free_subnet() {  # one that no other network here uses
+  local used n
+  used=$( { docker network ls -q | xargs -r docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'; ip -4 route 2>/dev/null; } )
+  for n in 250 240 230 220 210; do grep -q "172\.31\.$n\." <<<"$used" || { echo "172.31.$n.0/24"; return; }; done
+  echo 10.231.250.0/24
+}
+
+# One after the other: that takes less memory. "build missing" leaves versions alone that are already here.
+build() {
+  local part image log=$DIR/build.log
+  : > "$log"
+  for part in "${PARTS[@]}"; do
+    image=$(compose_image "$part")
+    printf '  %s … ' "$image"
+    if [ "${1:-}" = missing ] && docker image inspect "$image" >/dev/null 2>&1; then say "already here"
+    elif PROGRESS=plain compose build "$part" >>"$log" 2>&1; then say "${G}done${N}"; else
+      say "${R}failed${N}"; tail -n 25 "$log"; say; say "The whole output is in $log"; return 1
+    fi
+  done
+}
+compose_image() { compose config --images "$1" | grep '^encadence/' | tail -1; }
+
+start() {
+  compose up -d --remove-orphans --wait --wait-timeout "$START_WITHIN" "$@"
+}
+
+# ── Setup ──────────────────────────────────────────────────────────────────
+
+ask_name() { ASKING=$1; ask "$1" "$2" "${3:-name}"; TAKEN[$1]=${V[$1]}; }
+
+cmd_setup() {
+  local again='' password='' address
+  while [ $# -gt 0 ]; do case $1 in --yes) YES=1;; *) die "Unknown: $1";; esac; shift; done
+  cd "$DIR"; load_env
+  [ -f .env ] && again=1
+  say "${B}enCadence suite $(version "$DIR")${N}"
+  check_machine
+  address=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+' || hostname -I | cut -d' ' -f1)
+
+  title "Names"
+  say "Each needs a DNS entry that leads to your reverse proxy. Type only the name, such as console.example.com."
+  ask_name CONSOLE_NAME "The console, where people sign in"
+  ask_name VOICE_NAME "Conversations, for phones and speakers"
+  ask_name PHONES_NAME "Phone actions, for phones"
+  say "${D}Optional: to let people record their voice through a link, without an account. \"none\" if you don't need it.${N}"
+  V[SPEAKER_NAME]=${V[SPEAKER_NAME]:-none}
+  ask_name SPEAKER_NAME "Voice invitations" name_or_none
+  [ "${V[SPEAKER_NAME]}" = none ] && V[SPEAKER_NAME]=
+  V[SPEAKER_URL]=${V[SPEAKER_NAME]:+https://${V[SPEAKER_NAME]}}
+
+  title "Reverse proxy"
+  choose PROXY "Where does it run?" elsewhere "On another machine" docker "On this machine, in Docker" here "On this machine, without Docker"
+  V[SUBNET]=${V[SUBNET]:-$(free_subnet)}
+  case ${V[PROXY]} in
+    elsewhere)
+      ask PROXY_IP "The proxy's IP address, as this machine sees it" ip
+      V[BIND]=$( [ -n "${V[BIND]:-}" ] && [ "${V[BIND]}" != 127.0.0.1 ] && echo "${V[BIND]}" || echo "$address")
+      ask BIND "This machine's IP address, for the proxy" ip
+      V[TRUSTED_PROXIES]=${V[PROXY_IP]};;
+    docker) V[BIND]=127.0.0.1 V[PROXY_IP]='' V[TRUSTED_PROXIES]=${V[SUBNET]};;
+    here) V[BIND]=127.0.0.1 V[PROXY_IP]='' V[TRUSTED_PROXIES]=127.0.0.1,${V[SUBNET]%.0/24}.1;;
+  esac
+  V[SPEAKER_BIND]=$([ -n "${V[SPEAKER_NAME]}" ] && echo "${V[BIND]}" || echo 127.0.0.1)
+
+  title "Assistants"
+  say "To use people's phones, an assistant such as Hermes connects to this machine."
+  choose AGENT "Where does it run?" none "I don't have one yet, or it doesn't need phones" here "On this machine" elsewhere "On another machine"
+  V[AGENT_BIND]=127.0.0.1 V[AGENT_HOSTS]=127.0.0.1,localhost,encadence-tools
+  if [ "${V[AGENT]}" = elsewhere ]; then V[AGENT_BIND]=$address V[AGENT_HOSTS]=${V[AGENT_HOSTS]},$address; fi
+
+  title "Signing in"
+  if yes "Do you want single sign-on, for example with Authentik or Keycloak?" "$([ -n "${V[OIDC_ISSUER]:-}" ] && echo y || echo n)"; then
+    say "Create an OpenID Connect application there with this redirect address: ${B}https://${V[CONSOLE_NAME]}/sso/callback${N}"
+    ask OIDC_ISSUER "Issuer address" url
+    ask OIDC_CLIENT_ID "Client ID" filled
+    if [ -n "$YES" ] || [ -n "${V[OIDC_CLIENT_SECRET]:-}" ]; then :; else
+      while [ -z "${V[OIDC_CLIENT_SECRET]:-}" ]; do read -rsp "Client secret (not shown): " "V[OIDC_CLIENT_SECRET]"; say; [[ ${V[OIDC_CLIENT_SECRET]} != *"'"* ]] || { warn "It can't contain a ' character."; V[OIDC_CLIENT_SECRET]=; }; done
+    fi
+    ask OIDC_ADMIN_GROUP "Group whose members are admins" filled
+    ask OIDC_USER_GROUP "Group whose members may ask an admin for access"
+    V[OIDC_NAME]=${V[OIDC_NAME]:-Single sign-on}; ask OIDC_NAME "Text on the sign-in button"
+  else
+    V[OIDC_ISSUER]='' V[OIDC_CLIENT_ID]='' V[OIDC_CLIENT_SECRET]='' V[OIDC_ADMIN_GROUP]='' V[OIDC_USER_GROUP]=''
+  fi
+  if [ -n "${ENCADENCE_ADMIN_PASSWORD:-}" ]; then password=$ENCADENCE_ADMIN_PASSWORD
+  elif [ -z "$YES" ] && { [ -z "$again" ] || yes "Set a new admin password?"; }; then
+    if [ -n "${V[OIDC_ISSUER]}" ]; then say "The admin password is for emergencies: it works after you set LOCAL_ADMIN_LOGON=True in .env."
+    else say "You sign in to the console with the admin password."; fi
+    ask_password; password=$REPLY
+  fi
+
+  if [[ $(docker info --format '{{json .Runtimes}} {{json .CDISpecDirs}}' 2>/dev/null) == *nvidia* ]]; then
+    title "Graphics card"
+    if yes "Use the NVIDIA card for voice recognition? It's faster, but the download is several GB larger." "$([[ ${V[COMPOSE_FILE]:-} == *gpu* ]] && echo y || echo n)"; then
+      V[COMPOSE_FILE]=compose.yaml:compose.gpu.yaml V[SPEAKER_TORCH]=${V[SPEAKER_TORCH]:-cu130}
+    else V[COMPOSE_FILE]='' V[SPEAKER_TORCH]=''; fi
+  fi
+  V[TZ]=${V[TZ]:-$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)}
+  V[MTLS]=${V[MTLS]:-off}
+  make_keys
+  write_env
+  good "Saved your answers in $DIR/.env"
+
+  title "Building"
+  say "The first time takes 5 to 15 minutes. You don't have to stay."
+  build || die "Nothing was started. When it's fixed, run ./encadence setup again: your answers are kept."
+  title "Starting"
+  if ! start; then compose ps; die "Not everything started. See ./encadence logs, or $DOCS/Troubleshooting"; fi
+  if [ -n "$password" ]; then compose exec -T console python -m encadence set-admin-password <<<"$password" >/dev/null; good "Set the admin password"; fi
+  cmd_doctor || true
+  title "Next"
+  say "1. Set up your reverse proxy, if you haven't:"
+  proxy_table
+  say "2. Sign in at ${B}https://${V[CONSOLE_NAME]}${N}$([ -n "${V[OIDC_ISSUER]}" ] || echo ' with the admin password')."
+  say "3. Add your speech, voice and AI services there. The guide: $DOCS"
+  say; say "Later: ./encadence doctor checks everything, ./encadence update installs a new version."
+}
+
+ask_password() {
+  local again
+  while :; do
+    read -rsp "Admin password, at least 12 characters (not shown): " REPLY || die "Stopped. Nothing was changed."; say
+    [ ${#REPLY} -ge 12 ] || { warn "That's too short."; continue; }
+    read -rsp "Again: " again; say
+    [ "$REPLY" = "$again" ] && return; warn "Those weren't the same."
+  done
+}
+
+behind() {  # behind console|s2s|tools|speaker: the address and port the reverse proxy forwards to
+  local -A port=([console]=8780 [s2s]=8765 [tools]=8771 [speaker]=9100)
+  if [ "${V[PROXY]}" = docker ]; then echo "encadence-$1:${port[$1]}"; else echo "${V[BIND]}:${port[$1]}"; fi
+}
+
+proxy_table() {
+  row() { printf '     %-34s → http://%s%s\n' "https://$1" "$2" "${3:-}"; }
+  row "${V[CONSOLE_NAME]}" "$(behind console)"
+  row "${V[VOICE_NAME]}" "$(behind s2s)" "  with WebSockets"
+  row "${V[PHONES_NAME]}" "$(behind tools)" "  with WebSockets"
+  [ -z "${V[SPEAKER_NAME]:-}" ] || row "${V[SPEAKER_NAME]}" "$(behind speaker)"
+  [ "${V[PROXY]}" = docker ] && say "   The proxy's container has to join the network \"encadence\"."
+  say "   ./encadence proxy writes the settings for NPM, Nginx, Traefik or Caddy."
+}
+
+cmd_proxy() {
+  local file drop out
+  installed
+  case ${1:-} in
+    npm) file=npm.txt;; nginx) file=nginx.conf;; traefik) file=traefik.yaml;; caddy) file=Caddyfile;;
+    *) die "For which one? ./encadence proxy npm, nginx, traefik or caddy";;
+  esac
+  out=$DIR/reverse-proxy-$file
+  [ "${V[MTLS]:-off}" = off ] && drop='/^cert\| /d' || drop='s/^cert\| //'
+  [ -n "${V[SPEAKER_NAME]:-}" ] && drop+='; s/^invite\| //' || drop+='; /^invite\| /d'
+  sed -E "$drop; s/@CONSOLE_NAME@/${V[CONSOLE_NAME]}/; s/@VOICE_NAME@/${V[VOICE_NAME]}/; s/@PHONES_NAME@/${V[PHONES_NAME]}/; s/@SPEAKER_NAME@/${V[SPEAKER_NAME]:-}/;
+    s/@CONSOLE@/$(behind console)/; s/@VOICE@/$(behind s2s)/; s/@PHONES@/$(behind tools)/; s/@SPEAKER@/$(behind speaker)/; s/@SECRET@/${V[MTLS_PROXY_SECRET]:-}/" "$DIR/proxy/$file" > "$out"
+  good "Wrote $out"
+  [ "${V[MTLS]:-off}" = off ] || say "It holds a secret, so keep it private."
+  [ "${V[PROXY]}" != docker ] || say "The proxy's container has to join the network \"encadence\"."
+  say "How to use it: $DOCS/Reverse-proxy"
+}
+
+# ── Checking ───────────────────────────────────────────────────────────────
+
+# from_outside NAME what path expected [curl options]: through DNS, the proxy and HTTPS, as devices do it.
+from_outside() {
+  local host=$1 what=$2 path=$3 expected=$4 code rc=0; shift 4
+  code=$(curl -s -m 8 --http1.1 -o /dev/null -w '%{http_code}' "$@" "https://$host$path" 2>/dev/null) || rc=$?
+  [ "$code" = "$expected" ] && { good "$what: https://$host"; return; }
+  FAILED=1
+  case $rc:$code in
+    6:*) bad "$what: $host has no DNS entry that this machine can see";;
+    7:*|28:000) bad "$what: nothing answers at https://$host. Is the reverse proxy running?";;
+    35:*|60:*|51:*) bad "$what: https://$host has no certificate this machine trusts";;
+    *:502|*:503|*:504) bad "$what: the reverse proxy can't reach this machine. Check the address and port it forwards to, and the firewall";;
+    *:400|*:404|*:426) bad "$what: https://$host answers, but not as it should ($code). Check its port, and that WebSockets are on";;
+    *) bad "$what: https://$host answered $code instead of $expected";;
+  esac
+}
+
+cmd_doctor() {
+  local part state answer; FAILED=
+  installed
+  title "The parts"
+  for part in "${PARTS[@]}"; do
+    state=$(compose ps -a --format '{{.State}} {{.Health}}' "$part" | head -1)
+    if [ "$state" = "running healthy" ]; then good "$part"; else bad "$part: ${state:-not started}. See ./encadence logs $part"; FAILED=1; fi
+  done
+  answer=$(compose exec -T console python - <<'P' 2>/dev/null || true
+import os, urllib.request
+for part in ("S2S", "TOOLS", "SPEAKER"):
+    try:
+        r = urllib.request.Request(os.environ[part + "_MANAGEMENT_URL"] + "/manage/v1/about",
+            headers={"Authorization": "Bearer " + os.environ[part + "_MANAGEMENT_KEY"], "Acting-Person": "doctor"})
+        urllib.request.urlopen(r, timeout=5)
+    except Exception as e:
+        print(part.lower(), getattr(e, "code", type(e).__name__))
+print("asked")
+P
+)
+  if [ "$answer" = asked ]; then good "The console reaches them"; else bad "The console can't reach: $(grep -v asked <<<"$answer" | paste -sd, || true)"; FAILED=1; fi
+  title "From the outside"
+  from_outside "${V[CONSOLE_NAME]}" "Console" /health 200
+  from_outside "${V[VOICE_NAME]}" "Conversations" /v1/realtime 101 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: ZW5DYWRlbmNlLWRvY3Rvcg=="
+  from_outside "${V[PHONES_NAME]}" "Phone actions" /health 200
+  [ -z "${V[SPEAKER_NAME]:-}" ] || from_outside "${V[SPEAKER_NAME]}" "Voice invitations" /healthz 200
+  title "The rest"
+  if [ "$(stat -c %a "$DIR/.env")" = 600 ]; then good "Only you can read .env"; else bad "Others can read .env. Fix it with: chmod 600 $DIR/.env"; FAILED=1; fi
+  if [ "$(free_gb "$DIR")" -ge 8 ]; then good "$(free_gb "$DIR") GB free"; else warn "Only $(free_gb "$DIR") GB free"; fi
+  if answer=$(latest_version); then
+    if newer "$answer" "$(version "$DIR")"; then warn "Version $answer is out. Install it with ./encadence update"; else good "Version $(version "$DIR") is the latest"; fi
+  else warn "Can't tell whether there's a new version"; fi
+  [ -z "$FAILED" ] || { say; say "Help with these: $DOCS/Troubleshooting"; return 1; }
+}
+
+# ── Backups ────────────────────────────────────────────────────────────────
+
+# In the part's own container, also when it isn't running. Databases are copied properly while they're in use.
+SAVE='
+import os, sqlite3, sys, tarfile, tempfile
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz") as out, tempfile.TemporaryDirectory() as tmp:
+    for folder, folders, files in os.walk("/data"):
+        if folder == "/data":
+            folders[:] = [f for f in folders if f != "hf"]  # downloaded models
+        for name in files:
+            path = os.path.join(folder, name)
+            if name.endswith(("-wal", "-shm", "-journal")) or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                database = f.read(16) == b"SQLite format 3\0"
+            info = out.gettarinfo(path, os.path.relpath(path, "/data"))
+            if database:
+                copy = os.path.join(tmp, "copy")
+                source, target = sqlite3.connect(path), sqlite3.connect(copy)
+                source.backup(target); source.close(); target.close()
+                path, info.size = copy, os.path.getsize(copy)
+            with open(path, "rb") as f:
+                out.addfile(info, f)
+            if database:
+                os.unlink(copy)
+'
+LOAD='
+import os, shutil, sys, tarfile
+for name in os.listdir("/data"):
+    if name != "hf":
+        path = os.path.join("/data", name)
+        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as saved:
+    saved.extractall("/data", filter="data")
+'
+in_part() { local part=$1; shift; PROGRESS=quiet compose run --rm -T --no-deps --entrypoint python "$part" "$@"; }
+
+save_all() {  # save_all file
+  local work part file; work=$(mktemp -d "$DIR/.backup.XXXXXX")
+  for part in "${PARTS[@]}"; do
+    in_part "$part" -c "$SAVE" > "$work/$part.tgz" 2>"$work/problem" || { cat "$work/problem"; rm -rf "$work"; return 1; }
+    tar -tzf "$work/$part.tgz" >/dev/null || { rm -rf "$work"; return 1; }
+  done
+  rm -f "$work/problem"
+  for file in VERSION .env s2s.env speaker.env tools.env compose.override.yaml; do [ ! -f "$DIR/$file" ] || cp -p "$DIR/$file" "$work/"; done
+  [ ! -d "$DIR/certificates" ] || cp -Rp "$DIR/certificates" "$work/"
+  mkdir -p "$DIR/backups"
+  tar -C "$work" -cf "$1.new" . && mv "$1.new" "$1"
+  rm -rf "$work"
+}
+
+load_data() {  # load_data folder: the parts must be stopped
+  local part
+  for part in "${PARTS[@]}"; do in_part "$part" -c "$LOAD" < "$1/$part.tgz" || return 1; done
+}
+
+cmd_backup() {
+  installed
+  local file; file=$DIR/backups/encadence-$(version "$DIR")-$(date +%Y%m%d-%H%M%S).tar
+  save_all "$file" || die "The backup failed."
+  good "$file ($(stat -c %s "$file" | numfmt --to=iec))"
+  say "It holds all keys and voice prints. Keep a copy on another machine, encrypted."
+}
+
+cmd_restore() {
+  local file
+  [ $# -ge 1 ] || die "Which one? $(ls "$DIR/backups" 2>/dev/null | sed 's|^|\n  backups/|' | tr -d '\n' | sed 's|  backups/|\n  backups/|g')"
+  file=$(readlink -f "$1") || die "There's no $1"; [ -f "$file" ] || die "There's no $1"
+  [ "${2:-}" = --yes ] && YES=1
+  installed
+  work=$(mktemp -d "$DIR/.restore.XXXXXX"); trap 'rm -rf "$work"' EXIT  # not local: the trap runs outside this function
+  tar -C "$work" -xf "$file" && [ -f "$work/VERSION" ] || die "That isn't a backup of the suite."
+  newer "$(version "$work")" "$(version "$DIR")" && die "That backup is from version $(version "$work"), and this is $(version "$DIR"). Update first."
+  say "This replaces all devices, people, voices and settings with those from the backup (version $(version "$work"))."
+  yes "Continue?" "${YES:+y}" || die "Nothing was changed."
+  title "Saving what's there now"; save_all "$DIR/backups/before-restore-$(date +%Y%m%d-%H%M%S).tar" || die "That failed, so nothing was changed."
+  compose stop
+  cp -p "$work/.env" "$DIR/.env"
+  for part in s2s.env speaker.env tools.env compose.override.yaml; do [ ! -f "$work/$part" ] || cp -p "$work/$part" "$DIR/"; done
+  rm -rf "$DIR/certificates"; [ ! -d "$work/certificates" ] || cp -Rp "$work/certificates" "$DIR/"
+  load_data "$work" || die "Restoring failed. What was there before is in backups/before-restore-…"
+  load_env; make_keys; write_env
+  title "Starting"; start || die "Not everything started. See ./encadence logs"
+  good "Restored. If the names or addresses changed, run ./encadence setup"
+}
+
+# ── Updating ───────────────────────────────────────────────────────────────
+
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+
+latest_version() {
+  local to; to=$(curl -fsS -m 10 -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" 2>/dev/null) || return 1
+  [[ $to =~ /v([0-9]+\.[0-9]+\.[0-9]+)$ ]] && echo "${BASH_REMATCH[1]}"
+}
+
+fetch() {  # fetch version folder
+  local file=encadence-suite-$1.tar.gz
+  mkdir -p "$2/new"
+  curl -fsSL -m 120 -o "$2/$file" "$RELEASES/download/v$1/$file" && curl -fsSL -m 30 -o "$2/$file.sha256" "$RELEASES/download/v$1/$file.sha256" || return 1
+  (cd "$2" && sha256sum -c --status "$file.sha256") || return 1
+  tar -C "$2/new" -xzf "$2/$file"
+}
+
+cmd_update() {
+  local check='' to='' now
+  while [ $# -gt 0 ]; do case $1 in --check) check=1;; --yes) YES=1;; --to) to=${2:?}; shift;; *) die "Unknown: $1";; esac; shift; done
+  installed; now=$(version "$DIR")
+  to=${to:-$(latest_version)} || die "Can't reach $RELEASES. Try again later."
+  if ! newer "$to" "$now"; then good "Version $now is the latest."; return; fi
+  say "Version ${B}$to${N} is out. This is $now. What's new: $RELEASES/tag/v$to"
+  [ -z "$check" ] || return 3
+  yes "Install it? Conversations stop for about a minute at the end." "${YES:+y}" || return 0
+  exec 9>"$DIR/.lock"; flock -n 9 || die "Another update is running."
+  rm -rf "$DIR/.update"; mkdir "$DIR/.update"
+  fetch "$to" "$DIR/.update" || die "The download failed or isn't complete. Nothing was changed."
+  # The new version does the rest: it knows what changed.
+  ENCADENCE_DIR=$DIR YES=$YES exec "$DIR/.update/new/encadence" install-update
+}
+
+copy_release() { local file; for file in "${RELEASE_FILES[@]}"; do rm -rf "${2:?}/$file"; [ ! -e "$1/$file" ] || cp -a "$1/$file" "$2/$file"; done; }
+
+cmd_install_update() {
+  local new=$HERE old=$DIR/.update/old from to saved file
+  installed; from=$(version "$DIR") to=$(version "$new")
+  [ "$new" != "$DIR" ] || die "This is for ./encadence update."
+  title "Building $to"; say "Everything keeps running meanwhile."
+  make_keys; write_env "$new/.env"
+  for file in s2s.env speaker.env tools.env compose.override.yaml; do [ ! -f "$DIR/$file" ] || cp -p "$DIR/$file" "$new/"; done
+  DIR=$new build missing || die "Nothing was changed. Version $from is still running."
+  title "Saving"
+  saved=$DIR/backups/before-update-$from-$(date +%Y%m%d-%H%M%S).tar
+  save_all "$saved" || die "The backup failed, so nothing was changed. Version $from is still running."
+  good "$saved"
+  title "Switching to $to"
+  mkdir -p "$old"; copy_release "$DIR" "$old"; cp -p "$DIR/.env" "$old/.env"
+  CHANGING=1; trap 'go_back "$from" "$to" "$saved"' EXIT; trap 'exit 130' INT TERM HUP
+  copy_release "$new" "$DIR"; mv "$new/.env" "$DIR/.env"
+  start || exit 1
+  CHANGING=; trap - EXIT INT TERM HUP
+  rm -rf "$DIR/.update"
+  ls -1t "$DIR"/backups/before-update-*.tar 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+  remove_old_images
+  good "Version $to is running."
+}
+
+go_back() {
+  local from=$1 to=$2 saved=$3 work
+  [ -n "$CHANGING" ] || return 0
+  trap - EXIT; trap '' INT TERM HUP; set +e
+  bad "Version $to didn't start properly. Going back to $from."
+  compose logs --no-color --tail 200 > "$DIR/failed-update.log" 2>&1
+  compose stop >/dev/null 2>&1
+  copy_release "$DIR/.update/old" "$DIR"; cp -p "$DIR/.update/old/.env" "$DIR/.env"
+  work=$DIR/.update/data; mkdir -p "$work"; tar -C "$work" -xf "$saved"
+  if load_data "$work" && start; then
+    good "Version $from is running again, with everything as it was."
+    say "What went wrong is in $DIR/failed-update.log. Please report it: https://github.com/winoiknow/enCadence-voice/issues"
+    rm -rf "$DIR/.update"
+  else bad "Version $from didn't start either. Your data is safe in $saved. See $DOCS/Troubleshooting"; fi
+  exit 1
+}
+
+remove_old_images() {
+  local image now; now=$(compose config --images)
+  docker images --format '{{.Repository}}:{{.Tag}}' | { grep -E '^encadence/(console|speech2speech|speaker-id|device-tools):' || true; } | while read -r image; do
+    grep -qxF "$image" <<<"$now" || docker rmi "$image" >/dev/null 2>&1 || true
+  done
+}
+
+# ── Certificates ───────────────────────────────────────────────────────────
+
+test_certificates() {
+  local answer state what detail; FAILED=
+  [ "${V[MTLS]:-off}" != off ] || die "Certificates are off. Set them up first: ./encadence certificates"
+  say "This gets a certificate from your CA, shows it to your reverse proxy as a phone would, and revokes it again."
+  answer=$(compose exec -T console python - <<'P'
+import json, os, urllib.error, urllib.request
+r = urllib.request.Request(os.environ["TOOLS_MANAGEMENT_URL"] + "/manage/v1/ca/test", data=b"{}", method="POST", headers={
+    "Authorization": "Bearer " + os.environ["TOOLS_MANAGEMENT_KEY"], "Acting-Person": "certificates-test", "Content-Type": "application/json"})
+try:
+    for check in json.load(urllib.request.urlopen(r, timeout=90))["checks"]:
+        print(check["state"], check["name"], check["detail"].replace("\n", " "), sep="\t")
+except urllib.error.HTTPError as e:
+    print("fail", "The test", json.load(e)["error"]["message"], sep="\t")
+P
+) || die "The test didn't run. See ./encadence logs tools"
+  while IFS=$'\t' read -r state what detail; do
+    case $state in ok) good "$what";; warn) warn "$what: $detail";; *) bad "$what: $detail"; FAILED=1;; esac
+  done <<<"$answer"
+  [ -z "$FAILED" ] || { say; say "Help with these: $DOCS/Troubleshooting"; return 1; }
+}
+
+only_roots() {  # whether every certificate in the file is signed by itself
+  local names; names=$(openssl crl2pkcs7 -nocrl -certfile "$1" | openssl pkcs7 -print_certs -noout | grep -E '^(subject|issuer)' | cut -d= -f2-)
+  [ -n "$names" ] && [ -z "$(paste -d'\n' - - <<<"$names" | awk 'NR % 2 { first = $0; next } $0 != first')" ]
+}
+
+cmd_certificates() {
+  local part file roots mode
+  installed
+  title "Device certificates"
+  if [ $# -gt 0 ]; then
+    case $1 in
+      off|optional|required) mode=$1;; test) test_certificates; return;; *) die "Say test, off, optional or required.";;
+    esac
+    [ "$mode" = off ] || [ -n "${V[CA_KEY_FILE]:-}" ] || die "Set them up first: ./encadence certificates"
+    V[MTLS]=$mode; make_keys; write_env; start || die "Not everything started. See ./encadence logs"
+    good "For phone actions, certificates are now $mode. For conversations, choose it per model in the console."; return
+  fi
+  say "Phones and speakers prove who they are with a certificate from your own step-ca server. The guide: $DOCS/Device-certificates"
+  mkdir -p "$DIR/certificates"
+  for part in tools s2s; do
+    file=$DIR/certificates/$part-provisioner.json
+    if in_part "$part" -c 'import os; raise SystemExit(not os.path.exists("/data/ca-key.json"))'; then
+      [ -s "$file" ] && continue
+      die "The key for $part was made before, but $file is gone. See $DOCS/Device-certificates"
+    fi
+    if [ "$part" = tools ]; then PROGRESS=quiet compose run --rm -T --no-deps tools new-ca-key /data/ca-key.json; else in_part s2s -m speech_to_speech.management new-ca-key /data/ca-key.json; fi \
+      | sed -n '/^{/,/^}/p' > "$file"
+    [ -s "$file" ] || { rm -f "$file"; die "The key for $part couldn't be made. See ./encadence logs $part"; }
+  done
+  title "1. On your step-ca server"
+  say "Copy these two files to its config/templates/certs/x509/ folder:"
+  say "  $DIR/step-ca/phone.tpl"; say "  $DIR/step-ca/voice-device.tpl"
+  say "Add these two blocks to authority.provisioners in its config/ca.json. They hold no secrets:"
+  say "  $DIR/certificates/tools-provisioner.json"; say "  $DIR/certificates/s2s-provisioner.json"
+  say "Turn on the revocation list in the same file: \"crl\": {\"enabled\": true, \"generateOnRevoke\": true}"
+  say "Then restart step-ca."
+  title "2. Here"
+  yes "Is that done? You can also stop now and run this again later." || return 0
+  ask CA_URL "The CA's address, such as https://ca.example.com" url
+  V[CA_URL]=${V[CA_URL]%/}
+  V[ROOTS]=${V[ROOTS]:-$DIR/certificates/roots.pem}
+  while :; do
+    ask ROOTS "File with its root certificate"
+    roots=${V[ROOTS]}
+    if ! openssl x509 -in "$roots" -noout 2>/dev/null; then warn "There's no certificate in $roots"
+    elif ! only_roots "$roots"; then warn "That file has an intermediate certificate in it. It may only have the root, which is signed by itself."
+    elif curl -fsS -m 8 -o /dev/null --cacert "$roots" "${V[CA_URL]}/health"; then break
+    else warn "${V[CA_URL]} doesn't answer, or isn't trusted with that file."; fi
+    [ -z "$YES" ] || die "Nothing was changed."
+  done
+  unset 'V[ROOTS]'
+  for part in tools s2s; do in_part "$part" -c 'import sys; open("/data/ca-roots.pem", "w").write(sys.stdin.read())' < "$roots"; done
+  V[CA_KEY_FILE]=/data/ca-key.json V[MTLS]=optional
+  make_keys; write_env
+  # They read the root only when they start, and Docker doesn't notice that it changed.
+  start --force-recreate s2s tools || die "Not everything started. See ./encadence logs"
+  good "The suite is ready for certificates."
+  title "3. In your reverse proxy"
+  say "For https://${V[VOICE_NAME]} and https://${V[PHONES_NAME]}, ask for client certificates but don't require them, and pass the"
+  say "result on. ./encadence proxy npm, nginx, traefik or caddy writes the settings for that."
+  say "Afterwards, ./encadence certificates test checks everything."
+}
+
+# ── The rest ───────────────────────────────────────────────────────────────
+
+cmd_uninstall() {
+  local purge=
+  [ "${1:-}" = --purge ] && purge=1
+  installed
+  if [ -n "$purge" ]; then
+    say "This deletes the suite with all people, devices, voices and keys. Backups in $DIR/backups stay."
+    read -rp "Type \"delete everything\" to continue: " REPLY; [ "$REPLY" = "delete everything" ] || die "Nothing was changed."
+  else
+    say "This removes the programs. Your data and settings stay, and ./encadence setup brings them back."
+    yes "Continue?" || die "Nothing was changed."
+  fi
+  compose down ${purge:+-v} --remove-orphans
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^encadence/(console|speech2speech|speaker-id|device-tools):' | xargs -r docker rmi >/dev/null
+  if [ -n "$purge" ]; then rm -rf "$DIR/.env" "$DIR/certificates" "$DIR"/reverse-proxy-*; good "Everything is deleted, except this folder and the backups."; else good "Removed."; fi
+}
+
+usage() {
+  cat <<T
+${B}enCadence suite $(version "$HERE")${N}
+
+  setup              Set it up, or change your answers
+  status             What is running
+  doctor             Check everything, also from the outside
+  logs [part]        Follow the log of console, s2s, speaker or tools, or of all
+  start, stop, restart [part]
+
+  proxy <which>      Write the settings for your reverse proxy: npm, nginx, traefik or caddy
+  update             Install the newest version. --check only looks
+  backup             Save all data and settings in one file
+  restore <file>     Go back to a backup
+
+  admin-password     Set a new admin password for the console
+  certificates       Set up device certificates. "certificates test" proves that they work, and
+                     "certificates off", "optional" or "required" changes the rule for phones
+  uninstall          Remove the programs. --purge also deletes all data
+
+The guide: $DOCS
+T
+}
+
+command=${1:-help}; [ $# -eq 0 ] || shift
+case $command in
+  setup) cmd_setup "$@";;
+  status) installed; compose ps -a --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}';;
+  doctor) cmd_doctor;;
+  proxy) cmd_proxy "$@";;
+  logs) installed; compose logs -f --tail 100 "$@";;
+  start) installed; start || die "Not everything started. See ./encadence logs";;
+  stop) installed; compose stop "$@";;
+  restart) installed; compose restart "$@";;
+  update) cmd_update "$@";;
+  install-update) cmd_install_update;;
+  backup) cmd_backup;;
+  restore) cmd_restore "$@";;
+  admin-password) installed; ask_password; compose exec -T console python -m encadence set-admin-password <<<"$REPLY";;
+  certificates) cmd_certificates "$@";;
+  uninstall) cmd_uninstall "$@";;
+  help|-h|--help) usage;;
+  *) usage >&2; exit 2;;
+esac
