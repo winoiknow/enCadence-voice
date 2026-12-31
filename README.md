@@ -1,9 +1,35 @@
-<p align="center"><img src="docs/banner.png" alt="enCadence Console" width="100%"></p>
+<p align="center"><img src="docs/banner.png" alt="enCadence: your own voice assistants" width="100%"></p>
 
-# enCadence console
+# enCadence
 
-The admin and user website of the enCadence Voice System. It manages people, devices, models and keys across three programs that
-also work without it: speech2speech, speaker-id and the Device Tools Server.
+A voice assistant for your home or team that runs on your own server. Talk to it from your phone or from a speaker in the room. You choose
+the AI and the voices, and one website manages people, devices and keys.
+
+**[Read the guide](https://github.com/winoiknow/enCadence-voice/wiki)** · **[Before you start](https://github.com/winoiknow/enCadence-voice/wiki/Before-you-start)** · **[Family guide](https://github.com/winoiknow/enCadence-voice/wiki/Family-guide)** · **[Troubleshooting](https://github.com/winoiknow/enCadence-voice/wiki/Troubleshooting)**
+
+## Install everything
+
+Once your DNS names and reverse proxy are ready ([what you need](https://github.com/winoiknow/enCadence-voice/wiki/Before-you-start)):
+
+```sh
+mkdir encadence-voice && cd encadence-voice
+curl -fsSLO https://github.com/winoiknow/enCadence-voice/releases/latest/download/install_encadence_suite.sh
+bash install_encadence_suite.sh
+```
+
+It asks a few questions, then builds and starts the four server parts. Later, `./encadence update` updates them together.
+
+| Part | What it does |
+|---|---|
+| Console (this repository) | The website where you manage everything |
+| [speech2speech](https://github.com/winoiknow/encadence-speech2speech) and speaker-id | Conversations, and recognizing who is talking |
+| [Device Tools Server](https://github.com/winoiknow/encadence-device-tools) | Lets your AI use phones: calls, texts, maps, music |
+| [Voice Assistant for Android](https://github.com/winoiknow/encadence-mobile-assistant) | "Hey Jarvis" on your phone |
+| [Room speaker](https://github.com/winoiknow/encadence-smart-speaker) | A small computer with a microphone and a speaker |
+
+## The console
+
+<img src="docs/console.png" alt="The console: what is running, and who is connected" width="720">
 
 - **Admins** manage everything and everyone.
 - **Builders** make their own realtime models and API keys, from their own services and the shared ones an admin gives them.
@@ -11,9 +37,9 @@ also work without it: speech2speech, speaker-id and the Device Tools Server.
 
 People sign in with single sign-on, and an admin approves each of them once.
 
-## Install
+## Install only the console
 
-It needs Docker, a reverse proxy with HTTPS, and `UNIFIED_SYSTEM_ACCESS=True` in the parts it manages (`SPEAKER_ID_UNIFIED_ACCESS=True`
+For when you run the other parts yourself. It needs Docker, a reverse proxy with HTTPS, and `UNIFIED_SYSTEM_ACCESS=True` in the parts it manages (`SPEAKER_ID_UNIFIED_ACCESS=True`
 for speaker-id).
 
 ```sh
