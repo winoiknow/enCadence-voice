@@ -290,5 +290,7 @@ def build(settings: Settings, store: Store, parts: Parts) -> Starlette:
         *(Route("/api" + path, api(handler, roles=roles or EVERY_ROLE, alone=alone), methods=[method])
           for method, path, handler, roles, alone in manage.routes()),
         *(Route(path, page(file, kind)) for path, file, kind in (
-            ("/", "index.html", "text/html"), ("/app.js", "app.js", "text/javascript"), ("/style.css", "style.css", "text/css"))),
+            ("/", "index.html", "text/html"), ("/app.js", "app.js", "text/javascript"), ("/style.css", "style.css", "text/css"),
+            ("/favicon.svg", "favicon.svg", "image/svg+xml"), ("/mark.svg", "mark.svg", "image/svg+xml"),
+            ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"))),
     ], middleware=[Middleware(_Guard), Middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)])

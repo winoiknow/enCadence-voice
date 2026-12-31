@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.png" alt="enCadence Console" width="100%"></p>
+
 # enCadence console
 
 The admin and user website of the enCadence Voice System. It manages people, devices, models and keys across three programs that

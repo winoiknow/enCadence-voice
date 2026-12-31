@@ -347,7 +347,8 @@ async def test_deleting_forgets_who_was_allowed(site):
 async def test_the_pages_are_served(site):
     async with home(site) as s:
         v = s.visitor()
-        for path, kind in (("/", "text/html"), ("/app.js", "javascript"), ("/style.css", "text/css")):
+        for path, kind in (("/", "text/html"), ("/app.js", "javascript"), ("/style.css", "text/css"),
+                           ("/favicon.svg", "image/svg+xml"), ("/mark.svg", "image/svg+xml"), ("/apple-touch-icon.png", "image/png")):
             r = await v.go(path)
             assert r.status_code == 200 and kind in r.headers["content-type"] and "script-src 'self'" in r.headers["content-security-policy"]
 

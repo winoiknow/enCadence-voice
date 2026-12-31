@@ -676,7 +676,7 @@ async function start() {
   }
   const problem = PROBLEMS[new URLSearchParams(location.search).get("problem")];
   if (location.search) history.replaceState(null, "", "/" + location.hash);
-  const box = h(".panel.narrow", null, h("h2", null, "enCadence"), problem && h("p", { role: "alert", class: "bad" }, problem), s.sso?.ready && h("a.button.primary", { href: "/sso/login" }, `Sign in with ${s.sso.name}`));
+  const box = h(".panel.narrow", null, h("h2.brand", null, h("img", { src: "/mark.svg", alt: "" }), "enCadence"), problem && h("p", { role: "alert", class: "bad" }, problem), s.sso?.ready && h("a.button.primary", { href: "/sso/login" }, `Sign in with ${s.sso.name}`));
   if (s.password === "set") {
     const password = field("Admin password", "", null, { type: "password", autocomplete: "current-password", required: true }), b = h("button" + (s.sso?.ready ? "" : ".primary"), null, "Sign in");
     const f = h("form.field", { onsubmit: e => { e.preventDefault(); act(b, f, async () => { await api("POST", "session", { password: password.value }); start(); }); } },
