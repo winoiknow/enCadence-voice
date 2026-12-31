@@ -37,3 +37,7 @@ All data is in the `data` volume. Setup codes are kept only in memory: after a r
 - [tests/README.md](tests/README.md): how to run the tests
 
 Each program keeps its own repository. The shared tests expect them next to this folder.
+
+## License
+
+Apache 2.0, see [LICENSE](LICENSE). © 2026 winoiknow (Eric Alborn, Anteon Group).
