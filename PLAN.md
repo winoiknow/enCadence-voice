@@ -247,7 +247,7 @@ Light and dark follow the system, as on the tools server's page. The console's a
 - **Takeover:** the console reads the tools server's people once and keeps their IDs. Until then nobody can sign in with single
   sign-on, because they'd get a second ID and lose their phones. The admin password works.
 
-**Built so far** (`encadence/`, 34 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
+**Built so far** (`encadence/`, 35 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
 blocking, deleting, takeover, devices, setup codes, agents, models, backend services, API keys, voices, activity and status, for all three
 roles. Installed on 192.168.1.21 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app (PR #10, not yet
 released): the Pixel, already paired, was set up again with one code, got its certificate, and talked and opened a map.
@@ -255,8 +255,10 @@ released): the Pixel, already paired, was set up again with one code, got its ce
 **Done when:** a new person is approved, gets a model and sets up a phone from one QR code without editing a file.
 
 ### 5. Room speakers (goal 5)
-- The installer asks for the server address and a setup code; model, key and certificate follow from that. `voiceagent enroll` does
+- The installer asks for the console's address and a setup code; model, key and certificate follow from that. `voiceagent enroll` does
   the same on a speaker that's already installed. Renewal is automatic.
+- Built and tested locally on 2026-12-30 (branches `certificates` in agent-voice-assistant and `speaker-setup` here), not yet installed.
+  s2s hands out the certificate with the code from Milestone 3. It needs `CA_KEY_FILE`, a provisioner at the CA, and `home` set to `optional`.
 - Update the upstream parts, on one SBC first:
 
 | Part | Now | Newest | Watch for |

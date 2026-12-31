@@ -244,7 +244,7 @@ async function device(id, list = "devices") {
 
 async function newDevice() {
   const [d, m, who, a] = await Promise.all([get("devices"), get("models"), admin() ? people() : [], admin() ? get("assistants") : { items: [] }]);
-  const kind = choices("What is it?", [["phone", "Phone", "It scans one QR code"], ["speaker", "Room speaker", "You enter its key on it"]], [d.can_set_up ? "phone" : "speaker"], { type: "radio" });
+  const kind = choices("What is it?", [["phone", "Phone", "It scans one QR code"], ["speaker", "Room speaker", d.can_set_up ? "You enter a code on it" : "You enter its key on it"]], [d.can_set_up ? "phone" : "speaker"], { type: "radio" });
   const name = field("Name", "", null, { required: true, maxlength: 40, placeholder: "Mom's Pixel" }), owner = admin() && ownerField(who, "");
   const models = modelChoices(m.items, m.items.length === 1 ? [m.items[0].id] : []), tools = toolChoices(d.tools, d.tools);
   const agents = choices("Agents that may use it", a.items.map(x => [x.id, x.name]), a.items.length === 1 ? [a.items[0].id] : [], { hint: "Only while the phone is in a conversation with it." });
@@ -252,7 +252,8 @@ async function newDevice() {
   kind.addEventListener("change", show); show();
   return form("Add a device", [kind, name, owner, models, tools, agents], { save: "Continue", back: "#devices", onsave: async () => {
     const body = { name: name.value, models: picked(models), ...(owner && { owner: owner.value || null }) };
-    if (kind.values[0] === "phone") go("#setup/" + (await api("POST", "setups", { ...body, tools: tools.values, ...(admin() && { agents: agents.values }) })).id);
+    const phone = kind.values[0] === "phone";
+    if (phone || d.can_set_up) go("#setup/" + (await api("POST", "setups", phone ? { ...body, tools: tools.values, ...(admin() && { agents: agents.values }) } : { ...body, kind: "speaker" })).id);
     else showKey(await api("POST", "keys", { ...body, kind: "speaker" }), "#devices", "Enter both on the room speaker.");
   } });
 }
@@ -260,15 +261,19 @@ async function newDevice() {
 async function setup(id) {
   const s = await get("setups/" + id);
   if (!s.used && !s.seconds_left) return gone("#devices");
+  const speaker = s.kind === "speaker", minutes = Math.ceil(s.seconds_left / 60);
   return h(".panel", null, h("h2", null, `Set up ${s.name}`),
-    !s.used && [h("p", null, "On the phone, open Voice Assistant, then tap ", h("b", null, "Scan setup code"), "."), h("img.qr", { src: s.qr, alt: "Setup QR code" }),
+    !s.used && speaker && [h("p", null, "On a new speaker, the installer asks for these:"), h("div", null, h("p.name", null, "Setup code"), h("p", null, h("code.big", null, s.code)),
+      h("p.name", null, "Console address"), h("p", null, h("code", null, s.server))),
+      copyable("Already installed? Run this on it", `~/agent-voice-assistant/.venv/bin/voiceagent enroll ${s.server} ${s.code}`), soft(`The code works once, for ${minutes} more minutes.`)],
+    !s.used && !speaker && [h("p", null, "On the phone, open Voice Assistant, then tap ", h("b", null, "Scan setup code"), "."), h("img.qr", { src: s.qr, alt: "Setup QR code" }),
       soft(`It sets up conversations and phone actions together. It works once, for ${Math.ceil(s.seconds_left / 60)} more minutes.`),
       h("div", null, h("p.name", null, "Can't scan it?"), soft("Type the server and code in the app instead:"), h("p", null, h("code", null, s.server)), h("p", null, h("code.big", null, s.code)))],
     s.used && h(".box", { role: "status" }, state(s.talks ? "Conversations: connected" : "Conversations: ready for the first one", s.talks ? "good" : "soft"),
       s.phone_actions && state(s.acts ? "Phone actions: connected" : "Phone actions: waiting for the phone", s.acts ? "good" : "soft"),
       s.phone_actions && (s.agents.length ? state(s.agents_ready ? `${and(s.agents)} may use it` : `${and(s.agents)} may use it once it's connected`, s.agents_ready ? "good" : "soft")
         : soft(admin() ? "No agent may use it yet. You can allow one under Devices." : "An admin chooses which agent may use it."))),
-    s.used && soft("Is this the wrong phone? Remove it under Devices right away."),
+    s.used && soft("Is this the wrong device? Remove it under Devices right away."),
     h("p.error", { role: "alert" }), h(".buttons", null, !s.used && button("Cancel this code", async e => { const b = e.target; act(b, b.closest(".panel"), async () => { await api("DELETE", "setups/" + id); go("#devices"); }); }, "danger"),
       h("span.space"), link("Done", "#devices", "primary")));
 }
