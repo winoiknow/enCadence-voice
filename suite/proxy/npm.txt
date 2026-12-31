@@ -10,6 +10,22 @@ invite|   @SPEAKER_NAME@   to   @SPEAKER@
 
 If recording a voice fails with "413", put this in the console's advanced settings:  client_max_body_size 30m;
 cert| 
+cert| Device certificates, with Nginx Proxy Manager. For @VOICE_NAME@ and @PHONES_NAME@:
+cert| 
+cert| 1. Put the CA's root and intermediate, one after the other, in the file /data/encadence-ca.pem of NPM's container.
+cert| 2. In the box for the whole host, add:
+cert| 
+cert|      ssl_client_certificate /data/encadence-ca.pem;
+cert|      ssl_verify_client optional;
+cert|      ssl_verify_depth 2;
+cert| 
+cert| 3. Under "Custom locations", add the location / with the same address and port. Click its gear and add these lines. In the box
+cert|    for the whole host they do nothing.
+cert| 
+cert|      proxy_set_header X-Client-Proxy  @SECRET@;
+cert|      proxy_set_header X-Client-Verify $ssl_client_verify;
+cert|      proxy_set_header X-Client-Cert   $ssl_client_escaped_cert;
+cert| 
 cert| Device certificates, with NPMPlus:
 cert| 
 cert| 1. Under Certificates, add an "mTLS Certificate" with one file that holds the CA's root and intermediate, one after the other.
