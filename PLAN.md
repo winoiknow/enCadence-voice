@@ -259,14 +259,15 @@ released): the Pixel, already paired, was set up again with one code, got its ce
   the same on a speaker that's already installed. Renewal is automatic.
 - Built and tested locally on 2026-12-30 (branches `certificates` in agent-voice-assistant and `speaker-setup` here), then installed and confirmed the same day on the existing speaker.
   s2s hands out the certificate with the code from Milestone 3. It has `CA_KEY_FILE`, the CA has the provisioner `s2s`, and `home` is set to `optional`.
-- Update the upstream parts, on one SBC first:
+- Upstream parts, checked on 2026-12-30:
 
-| Part | Now | Newest | Watch for |
+| Part | In use | Newest | Decision |
 |---|---|---|---|
-| sendspin-cpp | 0.6.1 | 0.10.0 | Our name patch must be redone; check against your Music Assistant version |
-| openai (Python) | any from 1.60 | 3.76.1 | Two major versions; pin it |
-| openWakeWord | 0.6.0 | 0.6.0 | No release since February 2024 |
-| XVF3800 tools and firmware | newest at install | updated November 2026 | Pin a version we tested |
+| sendspin-cpp | 0.10.0 | 0.10.0 | Updated and confirmed on the existing speaker. Needs Music Assistant 2.11 and pairing once; our name patch is gone |
+| openai (Python) | 2.41 | 3.77.0 | Stay on version 2 (limited in `pyproject.toml`). Version 3 has nothing the speaker needs; its tests pass with it |
+| openWakeWord | 0.6.0 | 0.6.0 | Nothing newer |
+| XVF3800 tool | 2025-07-04 | the same | The installer gets exactly this version |
+| XVF3800 firmware | 2.0.6 | 2.1.1 | Leave it, unless recording fails after USB resets (fixed in 2.0.10) |
 
 **Done when:** a freshly installed SBC and the existing one both work with certificates, and music, ducking and wake words still work.
 
