@@ -10,6 +10,7 @@ every rule is checked here, before asking.
 """
 
 import asyncio
+import logging
 import re
 import secrets
 import time
@@ -30,6 +31,10 @@ TEST_WITHIN = 90
 MAX_RECORDING = 20 * 1024 * 1024
 CODE_LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # without 0, 1, I and O
 CODE_LENGTH = 12
+PAIRS_WITHIN = 660  # as long as the tools server's pairing codes work, and a little more
+IN_PERSON = "in-person:"  # before the ID of the admin who was there when someone agreed
+
+log = logging.getLogger("encadence.manage")
 
 SERVICE_FIELDS = {"name", "url", "api_key", "model", "language", "path", "sample_rate", "group_id", "output_format",
                   "max_concurrent", "max_wait_s", "timeout_s", "revision"}
@@ -49,6 +54,8 @@ class Setup:
     key: str | None = None      # the s2s key it made
     phones_before: set[str] = field(default_factory=set)
     phone: str | None = None
+    agents: dict[str, str] = field(default_factory=dict)  # which may use the phone, with their names
+    agents_ready: bool = False
 
 
 def _names(ids, items: dict) -> str:
@@ -73,6 +80,7 @@ class Manage:
         self.settings, self.store, self.parts = settings, store, parts
         self.changing = asyncio.Lock()
         self.setups: dict[str, Setup] = {}
+        self.waiting: set[asyncio.Task] = set()  # for phones to pair
 
     # Asking the parts
 
@@ -340,7 +348,9 @@ class Manage:
         return s
 
     async def add_setup(self, request: Request):
-        who, data = request.state.who, _only(await read_body(request), {"name", "owner", "models", "tools"})
+        who, data = request.state.who, _only(await read_body(request), {"name", "owner", "models", "tools", "agents"})
+        if "agents" in data and not who.admin:
+            raise Refused(403, "Only an admin can choose which agents may use a phone.", "agents")
         if not (self.settings.public_url and self.settings.realtime_url):
             raise Refused(409, "Set PUBLIC_URL and REALTIME_URL on the console first.")
         name = " ".join(data["name"].split()) if isinstance(data.get("name"), str) else ""
@@ -352,10 +362,15 @@ class Manage:
             raise Refused(409, f"There already is one named {name}.", "name")
         wanted = _strings(data.get("models"), "models")
         self.check_models(owner, wanted, models, self.store.access())
+        agents, known = _strings(data.get("agents", []), "agents"), {}
+        if agents:
+            known = await self.items("tools", "assistants", who)
+            if any(a not in known for a in agents):
+                raise Refused(409, "One of those agents was removed in the meantime. Reload the page.", "agents")
         self.forget_old_setups()
         code = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
         s = Setup(secrets.token_hex(8), code, name, owner and owner.id, wanted, _strings(data.get("tools", []), "tools"),
-                  time.monotonic() + self.settings.setup_lifetime)
+                  time.monotonic() + self.settings.setup_lifetime, agents={a: known[a]["name"] for a in agents})
         self.setups[s.id] = s
         return JSONResponse(self.setup_view(s), 201)
 
@@ -371,7 +386,8 @@ class Manage:
             link = f"voiceassistant://setup?server={self.settings.public_url.replace(':', '%3A').replace('/', '%2F')}&code={s.code}"
             found |= {"code": shown, "server": self.settings.public_url.removeprefix("https://"),
                       "qr": segno.make(link, error="m").svg_data_uri(scale=5, border=3, light="#fff")}
-        return JSONResponse({**self.setup_view(s), "phone_actions": self.has("tools"), **found})
+        return JSONResponse({**self.setup_view(s), "phone_actions": self.has("tools"),
+                             "agents": list(s.agents.values()), "agents_ready": s.agents_ready, **found})
 
     async def cancel_setup(self, request: Request):
         s = self.the_setup(request)
@@ -402,8 +418,34 @@ class Manage:
                 raise
         s.key, s.phones_before = made["id"], set(phones)
         self.store.set_device(made["id"], PHONE)
+        if tools and s.agents:
+            task = asyncio.create_task(self.let_agents_use(s))
+            self.waiting.add(task)
+            task.add_done_callback(self.waiting.discard)
         return JSONResponse({"name": s.name, "tools": tools, "realtime": {
             "url": self.settings.realtime_url, "key": made["key"], "models": [models[m]["name"] for m in s.models]}}, 201)
+
+    async def let_agents_use(self, s: Setup):
+        """The phone only exists in the tools server once it has paired, moments after it used the setup code."""
+        left, end = list(s.agents), time.monotonic() + PAIRS_WITHIN
+        while left and time.monotonic() < end:
+            await asyncio.sleep(1)
+            try:
+                if not s.phone:
+                    self.find_new_phones(await self.items("tools", "phones", VISITOR))
+                if not s.phone:
+                    continue
+                agents = await self.items("tools", "assistants", VISITOR)
+                for a in list(left):
+                    if a in agents and s.phone not in agents[a]["phones"]:
+                        await self.ask("tools", "PATCH", f"assistants/{a}", VISITOR,
+                                       {"revision": agents[a]["revision"], "phones": [*agents[a]["phones"], s.phone]})
+                    left.remove(a)
+            except (PartProblem, Refused) as e:  # the server is away, or someone changed the agent just now
+                log.info("letting agents use %s: %s, trying again", s.name, e.message)
+        s.agents_ready = not left
+        if left:
+            log.warning("no agent was allowed to use %s: it didn't pair in time", s.name)
 
     def find_new_phones(self, phones: dict):
         """Which phone used which setup code. Its certificate tells too, but not every installation uses them."""
@@ -554,21 +596,42 @@ class Manage:
         voices = await self.items("speaker", "voices", who)
         invites = await self.items("speaker", "invites", who) if who.admin else {}
         return JSONResponse({"available": self.has("speaker"), "can_record": who.account is not None, "invites": list(invites.values()), "items": [
-            {**v, "owner_name": self.person_name(v["owner"]), "mine": v["owner"] == who.id} for v in voices.values() if who.admin or v["owner"] == who.id]})
+            {**v, "owner_name": self.person_name(v["owner"]), "mine": v["owner"] == who.id, "can_record": self.may_record(who, v),
+             "enrolled_by": self.enrolled_by(v)} for v in voices.values() if who.admin or v["owner"] == who.id]})
+
+    @staticmethod
+    def may_record(who: Visitor, voice: dict) -> bool:
+        """Once a voice is someone's, only they add to it, so nobody else can change how they're recognized."""
+        return voice["owner"] == who.id or (who.admin and voice["owner"] is None)
+
+    def enrolled_by(self, voice: dict) -> str | None:
+        by = (voice.get("consent") or {}).get("given_by") or ""
+        if not by.startswith(IN_PERSON):
+            return None
+        return self.person_name(by.removeprefix(IN_PERSON)) or "an admin"
+
+    async def one_voice_each(self, who: Visitor, person: str, besides: str | None = None):
+        if any(v["owner"] == person and v["id"] != besides for v in (await self.items("speaker", "voices", who)).values()):
+            raise Refused(409, "You already have a voice here." if person == who.id else f"{self.person_name(person)} already has a voice here.", "owner")
 
     async def the_voice(self, request: Request) -> dict:
         return self.mine(request.state.who, (await self.items("speaker", "voices", request.state.who)).get(request.path_params["id"]))
 
     async def add_voice(self, request: Request):
-        """People agree for themselves only; the voice is theirs."""
-        who, data = request.state.who, _only(await read_body(request), {"name", "language", "agree"})
-        if who.account is None:
+        """Someone's own voice. Or, for an admin, the voice of someone who is with them and agrees on their screen:
+        it's nobody's until it's linked to an account, so that the admin can record it."""
+        who, data = request.state.who, _only(await read_body(request), {"name", "language", "agree", "in_person"})
+        in_person = data.pop("in_person", False) is True
+        if in_person and not who.admin:
+            raise Refused(403, "Only an admin can add someone else's voice.")
+        if who.account is None and not in_person:
             raise Refused(409, "Sign in with your own account to record your voice.")
         if data.pop("agree", None) is not True:
-            raise Refused(400, "Please agree first.", "agree")
-        if any(v["owner"] == who.id for v in (await self.items("speaker", "voices", who)).values()):
-            raise Refused(409, "You already have a voice here.")
-        made = await self.ask("speaker", "POST", "voices", who, {**data, "owner": who.id, "consent": {"given_by": who.id}})
+            raise Refused(400, "They have to agree first." if in_person else "Please agree first.", "agree")
+        if not in_person:
+            await self.one_voice_each(who, who.id)
+        made = await self.ask("speaker", "POST", "voices", who, {
+            **data, "owner": None if in_person else who.id, "consent": {"given_by": IN_PERSON + who.id if in_person else who.id}})
         return JSONResponse(made, 201)
 
     async def change_voice(self, request: Request):
@@ -577,7 +640,8 @@ class Manage:
         if "owner" in data:
             if not who.admin:
                 raise Refused(403, "Only an admin can change that.")
-            self.owner(data["owner"])
+            if self.owner(data["owner"]):
+                await self.one_voice_each(who, data["owner"], besides=v["id"])
         return JSONResponse(await self.ask("speaker", "PATCH", f"voices/{v['id']}", who, data))
 
     async def remove_voice(self, request: Request):
@@ -586,7 +650,7 @@ class Manage:
 
     async def add_sample(self, request: Request):
         who, v = request.state.who, await self.the_voice(request)
-        if v["owner"] != who.id:
+        if not self.may_record(who, v):
             raise Refused(403, "Only the person themselves can record their voice.")
         return JSONResponse(await self.ask("speaker", "POST", f"voices/{v['id']}/samples", who, timeout=60, files=await self.recording(request)), 201)
 
@@ -598,7 +662,7 @@ class Manage:
         return {"file": ("recording.wav", await read_bytes(request, MAX_RECORDING), "audio/wav")}
 
     async def add_invite(self, request: Request):
-        data = _only(await read_body(request), {"name", "email", "voice"})
+        data = _only(await read_body(request), {"name", "email"})
         return JSONResponse(await self.ask("speaker", "POST", "invites", request.state.who, data, timeout=40), 201)
 
     async def cancel_invite(self, request: Request):

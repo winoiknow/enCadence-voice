@@ -94,7 +94,7 @@ function ago(t) {
 let ids = 0;
 function field(label, value, hint, more = {}) {
   const id = "f" + ++ids, control = more.options
-    ? h("select", { id, "aria-describedby": hint && id + "h" }, more.options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)))
+    ? h("select", { id, disabled: more.disabled, "aria-describedby": hint && id + "h" }, more.options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)))
     : h("input", { id, value: value ?? "", autocomplete: "off", "aria-describedby": hint && id + "h", ...more });
   const box = h(".field", null, h("label.name", { for: id }, label), control, hint && h("p.soft", { id: id + "h" }, hint));
   return Object.defineProperty(box, "value", { get: () => control.value });  // read when asked, not now
@@ -243,16 +243,17 @@ async function device(id, list = "devices") {
 }
 
 async function newDevice() {
-  const [d, m, who] = await Promise.all([get("devices"), get("models"), admin() ? people() : []]);
+  const [d, m, who, a] = await Promise.all([get("devices"), get("models"), admin() ? people() : [], admin() ? get("assistants") : { items: [] }]);
   const kind = choices("What is it?", [["phone", "Phone", "It scans one QR code"], ["speaker", "Room speaker", "You enter its key on it"]], [d.can_set_up ? "phone" : "speaker"], { type: "radio" });
   const name = field("Name", "", null, { required: true, maxlength: 40, placeholder: "Mom's Pixel" }), owner = admin() && ownerField(who, "");
   const models = modelChoices(m.items, m.items.length === 1 ? [m.items[0].id] : []), tools = toolChoices(d.tools, d.tools);
-  const show = () => { tools.hidden = kind.values[0] !== "phone" || !d.tools.length; };
+  const agents = choices("Agents that may use it", a.items.map(x => [x.id, x.name]), a.items.length === 1 ? [a.items[0].id] : [], { hint: "Only while the phone is in a conversation with it." });
+  const show = () => { tools.hidden = kind.values[0] !== "phone" || !d.tools.length; agents.hidden = tools.hidden || !a.items.length; };
   kind.addEventListener("change", show); show();
-  return form("Add a device", [kind, name, owner, models, tools], { save: "Continue", back: "#devices", onsave: async () => {
+  return form("Add a device", [kind, name, owner, models, tools, agents], { save: "Continue", back: "#devices", onsave: async () => {
     const body = { name: name.value, models: picked(models), ...(owner && { owner: owner.value || null }) };
-    if (kind.values[0] === "phone") go("#setup/" + (await api("POST", "setups", { ...body, tools: tools.values })).id);
-    else showKey(await api("POST", "keys", { ...body, kind: "speaker" }), "#devices", "Enter both on the speaker.");
+    if (kind.values[0] === "phone") go("#setup/" + (await api("POST", "setups", { ...body, tools: tools.values, ...(admin() && { agents: agents.values }) })).id);
+    else showKey(await api("POST", "keys", { ...body, kind: "speaker" }), "#devices", "Enter both on the room speaker.");
   } });
 }
 
@@ -264,7 +265,9 @@ async function setup(id) {
       soft(`It sets up conversations and phone actions together. It works once, for ${Math.ceil(s.seconds_left / 60)} more minutes.`),
       h("div", null, h("p.name", null, "Can't scan it?"), soft("Type the server and code in the app instead:"), h("p", null, h("code", null, s.server)), h("p", null, h("code.big", null, s.code)))],
     s.used && h(".box", { role: "status" }, state(s.talks ? "Conversations: connected" : "Conversations: ready for the first one", s.talks ? "good" : "soft"),
-      s.phone_actions && state(s.acts ? "Phone actions: connected" : "Phone actions: waiting for the phone", s.acts ? "good" : "soft")),
+      s.phone_actions && state(s.acts ? "Phone actions: connected" : "Phone actions: waiting for the phone", s.acts ? "good" : "soft"),
+      s.phone_actions && (s.agents.length ? state(s.agents_ready ? `${and(s.agents)} may use it` : `${and(s.agents)} may use it once it's connected`, s.agents_ready ? "good" : "soft")
+        : soft(admin() ? "No agent may use it yet. You can allow one under Devices." : "An admin chooses which agent may use it."))),
     s.used && soft("Is this the wrong phone? Remove it under Devices right away."),
     h("p.error", { role: "alert" }), h(".buttons", null, !s.used && button("Cancel this code", async e => { const b = e.target; act(b, b.closest(".panel"), async () => { await api("DELETE", "setups/" + id); go("#devices"); }); }, "danger"),
       h("span.space"), link("Done", "#devices", "primary")));
@@ -368,7 +371,7 @@ async function model(id) {
 const host = url => { try { return new URL(url).host; } catch { return url; } };
 
 async function backend() {
-  const [s, v, p] = await Promise.all([get("services"), get("voices"), admin() ? get("people") : { items: [] }]), names = Object.fromEntries(p.items.map(x => [x.id, x.name]));
+  const [s, p] = await Promise.all([get("services"), admin() ? get("people") : { items: [] }]), names = Object.fromEntries(p.items.map(x => [x.id, x.name]));
   const mine = s.items.filter(x => x.mine), shared = s.items.filter(x => !x.mine);
   return [bar(admin() ? "Backend services" : "My backend services"),
     soft(admin() ? "The services that realtime models are built from. Saved keys can be replaced, never shown." : "Bring your own agent, speech to text or text to speech, or build with the shared ones below."),
@@ -377,8 +380,7 @@ async function backend() {
       soft([host(x.url), x.has_api_key ? "key saved" : "no key", x.used_by.length ? `used by ${and(x.used_by)}` : "not used yet"].join(" · ")),
       admin() && soft(x.owner ? `${x.owner_name || "Someone"}'s own · only for their models` : x.access.length ? `${and(x.access.map(i => names[i] || "Someone"))} may build with it` : "Only admins build with it")],
       testButton(`services/${x.id}/test`), link("Edit", "#backend/" + x.id))), !mine.some(x => x.role === role) && empty("None yet.")]),
-    shared.length && section("Shared with you"), shared.map(x => row(x.name, [soft(SERVICE_KINDS.find(k => k[0] === x.role)[1])])),
-    admin() && v.available && [section("Voice recognition"), row("Whose voice it is", [state(`${v.items.length} ${v.items.length === 1 ? "voice" : "voices"}`), soft("Tells agents who is speaking")], link("Manage voices", "#voices"))]];
+    shared.length && section("Shared with you"), shared.map(x => row(x.name, [soft(SERVICE_KINDS.find(k => k[0] === x.role)[1])]))];
 }
 
 async function service(id) {
@@ -417,7 +419,7 @@ async function service(id) {
     } });
 }
 
-// Voices
+// Speakers: the voices it recognizes
 
 /** Records from the microphone and returns a WAV file. */
 class Recorder {
@@ -464,34 +466,61 @@ function recordButton(text, box, send) {
 
 const recorded = v => v.samples >= 10 ? state(`Recognized well · ${v.samples} recordings`) : state(v.samples ? `Needs more recordings · ${v.samples} so far` : "No recordings yet", "warn");
 
+/** Records sentences for a voice, one after the other. Only this part changes, so that a form next to it keeps what was typed. */
+function recorder(x) {
+  const count = h("div"), sentence = h("p.sentence"), error = h("p.error", { role: "alert" });
+  const show = () => { count.replaceChildren(recorded(x), soft("With 10 or more, assistants tell voices apart better.")); sentence.textContent = SENTENCES[x.samples % SENTENCES.length]; };
+  const box = h(".panel", null, h("p.name", null, "Read this aloud"), sentence, soft("Speak as you normally would to the assistant."), count, error);
+  box.append(h(".buttons", null, recordButton("Record", box, async sound => { x.samples = (await api("POST", `voices/${x.id}/samples`, sound, 70000)).samples; show(); })));
+  show();
+  return box;
+}
+
 async function voices() {
-  const v = await get("voices"), box = h(".field"), result = h("p", { role: "status" });
-  const attempt = recordButton("Try recognition", box, async sound => {
+  const v = await get("voices");
+  if (!v.available) return [bar("Speakers"), empty("Voice recognition isn't connected.")];
+  const box = h(".field"), result = h("p", { role: "status" });
+  const attempt = recordButton("Who is this?", box, async sound => {
     result.textContent = "Listening…";
     try { const t = await api("POST", "voices/test", sound, 70000); result.textContent = t.name && t.decision === "known" ? `That's ${t.name}.` : t.name ? `Not sure. Perhaps ${t.name}.` : "It doesn't know this voice."; }
     catch (e) { result.textContent = ""; throw e; }
   });
   attempt.className = "";
   box.append(result, h("p.error", { role: "alert" }));
-  return [bar("Voices it recognizes", link("Back", "#backend"), attempt, link("Invite someone", "#invite", "primary")), soft("Lets the agent know who is speaking. People record and agree for themselves, under My voice or through an invitation."), box,
-    v.items.length ? v.items.map(x => row(x.name || "Not named yet", [x.blocked ? state("Blocked", "bad") : recorded(x), soft([x.language, x.consent ? `agreed on ${day(x.consent.at)}` : "hasn't agreed yet", x.owner_name && `belongs to ${x.owner_name}`].filter(Boolean).join(" · "))], link("Edit", "#voices/" + x.id))) : empty("No voices yet."),
+  return [bar("Speakers", attempt, link("Invite someone", "#invite"), link("Add speaker", "#voices/new", "primary")),
+    soft("People whose voice is recognized, so that agents know who is speaking. Add someone who is with you, or invite them. People with an account can also do it themselves, under My voice."), box,
+    v.items.length ? v.items.map(x => row(x.name || "Not named yet", [x.blocked ? state("Blocked", "bad") : recorded(x), soft([x.language, agreed(x), x.owner_name && `linked to ${x.owner_name}`].filter(Boolean).join(" · "))], link("Edit", "#voices/" + x.id))) : empty("No speakers yet."),
     v.invites.length && section("Invited"), v.invites.map(i => row(i.name || i.email || "Someone", [soft(`Works until ${moment(i.expires_at)}`)],
       button("Cancel invitation", () => sure("Cancel this invitation?", "Its link stops working.", "Cancel it", async () => { await api("DELETE", "invites/" + i.id); draw(); }), "danger")))];
+}
+
+const agreed = x => x.consent ? `agreed on ${day(x.consent.at)}${x.enrolled_by ? `, in person with ${x.enrolled_by}` : ""}` : "hasn't agreed yet";
+
+/** For someone who is there, so they can agree and record on this screen. */
+function newVoice() {
+  const name = field("Name", "", "What agents are told", { required: true, maxlength: 64 });
+  const agree = choices("Their agreement", [["yes", "I agree that enCadence stores my voiceprint to recognize me", "For the person to tick themselves. An admin can delete it at any time. It isn't used for anything else."]], []);
+  return form("Add a speaker", [soft("For someone who is with you now. They agree and record here, and need no account. If they aren't here, invite them instead."), name, agree], { save: "Continue", back: "#voices",
+    onsave: async () => go("#voices/" + (await api("POST", "voices", { name: name.value, agree: agree.values.length === 1, in_person: true })).id) });
 }
 
 async function voice(id) {
   const [v, who] = await Promise.all([get("voices"), people()]), x = v.items.find(i => i.id === id);
   if (!x) return gone("#voices");
   const name = field("Name", x.name, "What agents are told", { required: true, maxlength: 64 });
-  const owner = field("Whose voice it is", x.owner || "", "They can record more and delete it.", { options: [["", "Someone without an account"], ...who.map(p => [p.id, p.name])] });
-  return form(x.name || "Voice", [recorded(x), name, owner], { back: "#voices",
-    extra: button("Delete voice", () => sure(`Delete ${x.name}'s voice?`, "All its recordings are deleted too. This can't be undone.", "Delete it", async () => { await api("DELETE", "voices/" + id); go("#voices"); }), "danger"),
-    onsave: async () => { await api("PATCH", "voices/" + id, { revision: x.revision, name: name.value, owner: owner.value || null }); go("#voices"); } });
+  const stopped = x.owner && !who.some(p => p.id === x.owner);  // no access at the moment, so not in the list
+  const taken = new Set(v.items.filter(i => i !== x).map(i => i.owner));
+  const owner = field("Their account", x.owner || "", "They can then record more and delete it under My voice, and nobody else can add recordings.", { disabled: stopped, options: [["", stopped ? x.owner_name || "Someone without access" : "None"], ...who.filter(p => !taken.has(p.id)).map(p => [p.id, p.name])] });
+  const open = x.can_record && x.consent, settings = form(x.name || "Speaker", [!open && recorded(x), soft(agreed(x).replace(/^./, c => c.toUpperCase())),
+    !x.consent && soft("They can agree and record through their invitation."), x.owner && !x.can_record && soft("Only they can add recordings, under My voice."), name, owner], { back: "#voices",
+    extra: button("Delete speaker", () => sure(`Delete ${x.name}'s voice?`, "All its recordings are deleted too. This can't be undone.", "Delete it", async () => { await api("DELETE", "voices/" + id); go("#voices"); }), "danger"),
+    onsave: async () => { await api("PATCH", "voices/" + id, { revision: x.revision, name: name.value, ...(owner.value !== (x.owner || "") && !stopped && { owner: owner.value || null }) }); go("#voices"); } });
+  return [open && recorder(x), settings];
 }
 
 async function invite() {
   const name = field("Name", "", "What agents are told", { required: true, maxlength: 64 }), email = field("Email address", "", "Leave it empty to get a link that you pass on yourself.", { type: "email" });
-  return form("Invite someone", [soft("For people without an account. They agree and record on their own page."), name, email], { save: "Invite", back: "#voices", onsave: async () => {
+  return form("Invite someone", [soft("For someone who isn't with you. They agree and record on their own page."), name, email], { save: "Invite", back: "#voices", onsave: async () => {
     const made = await api("POST", "invites", { name: name.value, ...(email.value && { email: email.value }) }, 50000);
     if (made.email_sent) return go("#voices");
     visit++;
@@ -508,10 +537,8 @@ async function myVoice() {
     const agree = choices("Your agreement", [["yes", "I agree that enCadence stores my voiceprint to recognize me", "You can delete it here at any time. It isn't used for anything else."]], []);
     return form("My voice", [soft("With your voice recorded, assistants can tell who is speaking."), name, agree], { save: "Continue", back: "#devices", onsave: async () => { await api("POST", "voices", { name: name.value, agree: agree.values.length === 1 }); draw(); } });
   }
-  const box = h(".panel", null, h("p.name", null, "Read this aloud"), h("p.sentence", null, SENTENCES[x.samples % SENTENCES.length]), soft("Speak as you normally would to the assistant."), h("p.error", { role: "alert" }));
-  box.append(h(".buttons", null, recordButton("Record", box, async sound => { await api("POST", `voices/${x.id}/samples`, sound, 70000); draw(); })));
-  return [bar("My voice"), row(x.name, [recorded(x), soft("With 10 or more, the assistant tells voices apart better.")],
-    button("Delete my voice", () => sure("Delete your voice?", "All your recordings are deleted too. Assistants no longer recognize you.", "Delete it", async () => { await api("DELETE", "voices/" + x.id); draw(); }), "danger")), box];
+  return [bar("My voice"), row(x.name, soft(agreed(x).replace(/^./, c => c.toUpperCase())),
+    button("Delete my voice", () => sure("Delete your voice?", "All your recordings are deleted too. Assistants no longer recognize you.", "Delete it", async () => { await api("DELETE", "voices/" + x.id); draw(); }), "danger")), recorder(x)];
 }
 
 // API keys for programs
@@ -572,17 +599,17 @@ const gone = back => h(".panel", null, h("h2", null, "Not found"), h("p", null, 
 const LIVE = new Set(["overview", "devices", "setup", "keys"]);  // redrawn when something changed
 const PAGES = {
   overview: () => overview(), devices: id => id === "new" ? newDevice() : id ? device(id) : devices(), setup, agents: agent, activity, models: id => id ? model(id) : models(),
-  backend: id => id ? service(id) : backend(), voices: id => id ? voice(id) : voices(), invite, voice: myVoice, keys: id => id === "new" ? newKey() : id ? device(id, "keys") : keys(), people: id => id ? person(id) : everyone(),
+  backend: id => id ? service(id) : backend(), voices: id => id === "new" ? newVoice() : id ? voice(id) : voices(), invite, voice: myVoice, keys: id => id === "new" ? newKey() : id ? device(id, "keys") : keys(), people: id => id ? person(id) : everyone(),
 };
-const TITLES = { overview: "Overview", devices: "Devices", setup: "Set up a device", agents: "Agent", activity: "Activity", models: "Realtime models", backend: "Backend", voices: "Voices", invite: "Invite", voice: "My voice", keys: "API keys", people: "People" };
+const TITLES = { overview: "Overview", devices: "Devices", setup: "Set up a device", agents: "Agent", activity: "Activity", models: "Realtime models", backend: "Backend", voices: "Speakers", invite: "Invite", voice: "My voice", keys: "API keys", people: "People" };
 const ADMIN_ONLY = new Set(["overview", "agents", "voices", "invite", "people"]), BUILDERS = new Set(["models", "backend", "keys"]);
 
 function menu(page) {
-  const current = { setup: "devices", agents: "devices", activity: "devices", voices: "backend", invite: "backend" }[page] || page;
+  const current = { setup: "devices", agents: "devices", activity: "devices", invite: "voices" }[page] || page;
   const item = (id, text, ...more) => h("a", { href: "#" + id, "aria-current": id === current && "page" }, text, more);
-  const open = modelsOpen || ["models", "backend"].includes(current);
+  const open = modelsOpen || ["models", "backend", "voices"].includes(current);
   const group = builds() && h(".group", null, h("button", { type: "button", "aria-expanded": String(open), onclick: () => { modelsOpen = !open; menu(page); } }, "Models ", h("span", { "aria-hidden": "true" }, open ? "▾" : "▸")),
-    open && h(".sub", null, item("models", "Realtime"), item("backend", "Backend")));
+    open && h(".sub", null, item("models", "Realtime"), item("backend", "Backend"), admin() && item("voices", "Speakers")));
   $("nav").replaceChildren(...[admin() && item("overview", "Overview"), item("devices", admin() ? "Devices" : "My devices"), group, builds() && item("keys", "API keys"),
     admin() && item("people", "People", asking ? h("span.count", { "aria-label": `${asking} waiting for approval` }, asking) : null), item("voice", "My voice")].filter(Boolean));
 }

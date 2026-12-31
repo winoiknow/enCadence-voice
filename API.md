@@ -260,7 +260,8 @@ speaker-id's settings are named `SPEAKER_ID_UNIFIED_ACCESS`, `SPEAKER_ID_MANAGEM
 that file with s2s. A blocked voice comes out as "unknown".
 
 **Consent.** A voiceprint is biometric data. A new voice needs `"consent": {"given_by": "<person ID>"}`, stored with the time. In the console,
-people consent only for themselves. For anyone else, an admin sends an invitation, and that person consents on its page.
+people consent for themselves. Someone without an account consents on the page of their invitation, or in person on an admin's
+screen; `given_by` is then `in-person:<the admin's ID>`.
 
 ## Order of work
 
@@ -279,5 +280,5 @@ After each step you can test it alone, and an installation that never turns the 
 
 ## Left for later milestones
 
-- "Scan setup code" in the Android app (Milestone 4), and enrolling room speakers (Milestone 5).
+- Enrolling room speakers (Milestone 5).
 - Listing the voices a TTS service offers. Until then, the console asks for the voice's name.

@@ -220,10 +220,12 @@ Reuses the tools server's sign-in, approval, roles, local login switch and look.
 Existing phones and owners must carry over. Accounts match on Authentik's permanent ID, so first check that it is the same
 for both applications.
 
-**Menu (decided 2026-12-30).** Overview, Devices, Models, API keys, People. **Models** opens to two pages:
+**Menu (decided 2026-12-30).** Overview, Devices, Models, API keys, People. **Models** opens to three pages:
 - **Realtime**: the models that devices and programs connect to.
-- **Backend**: the services they're built from, in four groups: agents, speech to text, text to speech, and voice recognition (whose
-  voice it is). Add, edit, replace a key, delete.
+- **Backend**: the services they're built from, in three groups: agents, speech to text and text to speech. Add, edit, replace a key, delete.
+- **Speakers** (its own page since 2026-12-30, admins only): the people whose voice is recognized. The devices are always called room speakers.
+  An admin can add someone who is with them: that person agrees on the admin's screen and records there. It needs no account
+  and can be linked to one later, one voice per account. From then on only that person can add recordings. Others are invited.
 
 **Devices** also lists the agents that may use phones, each with its own key for the tools server.
 
@@ -238,16 +240,17 @@ Light and dark follow the system, as on the tools server's page. The console's a
 - **The setup code** belongs to the console, so s2s needs no change. The QR code holds the console's address and a code that works once,
   for 10 minutes. When the app sends the code, the console makes the s2s key and the tools-server pairing code at that moment and answers
   with both. No key is ever in the picture or stored in the console. Room speakers can use the same codes in Milestone 5.
+  An admin also chooses which agents may use the phone; the console allows them as soon as it has paired.
 - **Who may use a model, and which connections builders may use**, is kept in the console. The parts don't know roles, so every check
   is in the console.
 - **Blocking and deleting** go on a list until each part has confirmed. Deleting blocks first, so nothing works while a part still refuses.
 - **Takeover:** the console reads the tools server's people once and keeps their IDs. Until then nobody can sign in with single
   sign-on, because they'd get a second ID and lose their phones. The admin password works.
 
-**Built so far** (`encadence/`, 32 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
+**Built so far** (`encadence/`, 34 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
 blocking, deleting, takeover, devices, setup codes, agents, models, backend services, API keys, voices, activity and status, for all three
-roles. Needs the branches `people-sign-in-id` (tools server) and `public-only-services` (s2s). Not yet: "Scan setup code" in the Android
-app, and running it for real.
+roles. Installed on 192.168.1.21 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app (PR #10, not yet
+released): the Pixel, already paired, was set up again with one code, got its certificate, and talked and opened a map.
 
 **Done when:** a new person is approved, gets a model and sets up a phone from one QR code without editing a file.
 
