@@ -271,7 +271,7 @@ roles. Installed on 192.168.1.10 since 2026-12-30 and used with single sign-on. 
 | openai (Python) | 2.41 | 3.77.0 | Stay on version 2 (limited in `pyproject.toml`). Version 3 has nothing the speaker needs; its tests pass with it |
 | openWakeWord | 0.6.0 | 0.6.0 | Nothing newer |
 | XVF3800 tool | 2025-07-04 | the same | The installer gets exactly this version |
-| XVF3800 firmware | 2.0.6 | 2.1.1 | Not updated yet. On 2026-12-31 the microphone got stuck after restarts of the board. The speaker now restarts the microphone's chip itself. Version 2.0.10 fixes recording that fails after USB resets, which may be the same problem |
+| XVF3800 firmware | 2.0.10 | 2.1.1 | Updated on 2026-12-31. With 2.0.6 the microphone could go silent after a restart of the board. 2.0.10 fixes that, proven with two restarts and a power cut. 2.1.1 only adds a louder output and button options |
 
 **Done when:** a freshly installed SBC and the existing one both work with certificates, and music, ducking and wake words still work.
 
