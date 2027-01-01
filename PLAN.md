@@ -3,22 +3,22 @@
 One place to manage a family's or small organization's voice assistants: who may use them, which
 LLM, STT and TTS each device talks to, and which devices are trusted.
 
-Status, 2026-12-29: Milestone 0 (s2s 0.7.1) is done: installed, and tested with the phone and the speaker talking at once.
-Milestone 1: the s2s part (0.8.0) is merged and installed on the server with the models `skylar` and `home`; the phone and the speaker
-were tested on different models at once. Tests 1 and 2 pass: nothing crossed,
-and s2s adds about 0.15 s whether 1 or 16 callers talk (measured on the PC, not on the server). Tests 3 and 4 pass
-with the real services on the server, results below. Each assistant now has its own Device Tools key, limited to chosen phones:
-`skylar` reaches the Pixel 8 Pro, `home` has no key, and the shared key is off. **Milestone 1 is done.**
-Milestone 2: the s2s part (0.9.0) is merged and installed on 192.168.1.10 since 2026-12-30. Voice tests passed and `models.yaml` is deleted. The Device Tools Server part is built and tested on its branch `management-api`, merged and installed on 192.168.1.11 with the switch off:
-turning it on closes single sign-on on the admin page, so that waits for the console. speaker-id's part (0.7.0) is merged
-and installed on 192.168.1.10, with its switch off for the same reason. The shared test in [tests](tests/README.md) passes for all three
-parts, so Milestone 2 is done. Milestone 3 is built and tested on the
-branches `realtime-certificates`: merged in speech2speech (PR #21) and installed on 192.168.1.10 on
-2026-12-30, `skylar` set to `optional`, tested with the Pixel: green badge, its key alone
-refused. The Android part is merged too (PR #9), not yet released.
+**Status, 2026-12-31: all milestones are built, released and in daily use.**
 
-Later, not urgent (Hermes profile `home`): turn off `code_execution`, and replace the private Home Assistant MCP address, which was
-shown in a Claude session on 2026-12-29.
+| Milestone | Result |
+|---|---|
+| 0. Fix s2s first | Done. Tested with the phone and the speaker talking at once |
+| 1. Several models at once | Done. Nothing crossed between callers, and s2s adds about 0.15 s whether 1 or 16 callers talk. Results with real services are below |
+| 2. Management API and storage | Done in all three parts, with a [shared test](tests/README.md) |
+| 3. Certificates for realtime | Done. The phone's badge is green, and its key alone is refused |
+| 4. Console | Done. In use with single sign-on, and one QR code sets up a phone |
+| 5. Room speakers | Done on the existing speaker. A fresh install was tested only in containers, not yet on a board with an empty memory card |
+| 6. Release | Done. The installer, all releases and the [wiki](https://github.com/winoiknow/enCadence-voice/wiki) are published. Nobody new to it has tried it with only the wiki yet |
+
+Released versions: suite 1.0.0, speech2speech 0.9.0 (with speaker-id), Device Tools Server 1.0.0, Android app 0.12.2, room speaker 1.0.0.
+
+The rest of this page is the plan as it was agreed, with its results. It explains why things are the way they are. To install or use
+enCadence, read the [wiki](https://github.com/winoiknow/enCadence-voice/wiki).
 
 **Live load test, 2026-12-29.** Simulated callers, all asking at the same moment (the worst case). 82 of 82 turns answered, no
 mix-ups, no pauses in the speech. Seconds from the end of the question to the first sound, typical / slowest:
@@ -46,8 +46,8 @@ On 2026-12-31 the repositories were renamed on GitHub: `encadence-speech2speech`
 |---|---|---|
 | speech2speech (s2s) | public | Runs conversations |
 | speaker-id | inside speech2speech | Recognizes voices |
-| Device Tools Server | private | Lets Hermes use tools on phones |
-| Android assistant | private | Phone app |
+| Device Tools Server | public | Lets Hermes use tools on phones |
+| Android assistant | public | Phone app |
 | agent-voice-assistant | public | Room speakers on small ARM64 boards (SBCs) |
 | **enCadence console** (new) | this one | Admin and user website, combined Compose file, tests across parts |
 
@@ -252,8 +252,7 @@ Light and dark follow the system, as on the tools server's page. The console's a
 
 **Built so far** (`encadence/`, 35 tests, one more against the three real parts, and a run through the pages in a real browser): sign-in, people, roles,
 blocking, deleting, takeover, devices, setup codes, agents, models, backend services, API keys, voices, activity and status, for all three
-roles. Installed on 192.168.1.10 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app (PR #10, not yet
-released): the Pixel, already paired, was set up again with one code, got its certificate, and talked and opened a map.
+roles. Installed on 192.168.1.10 since 2026-12-30 and used with single sign-on. "Scan setup code" is in the Android app since 0.12.0: the Pixel, already paired, was set up again with one code, got its certificate, and talked and opened a map.
 
 **Done when:** a new person is approved, gets a model and sets up a phone from one QR code without editing a file.
 
@@ -272,9 +271,12 @@ released): the Pixel, already paired, was set up again with one code, got its ce
 | openai (Python) | 2.41 | 3.77.0 | Stay on version 2 (limited in `pyproject.toml`). Version 3 has nothing the speaker needs; its tests pass with it |
 | openWakeWord | 0.6.0 | 0.6.0 | Nothing newer |
 | XVF3800 tool | 2025-07-04 | the same | The installer gets exactly this version |
-| XVF3800 firmware | 2.0.6 | 2.1.1 | Leave it, unless recording fails after USB resets (fixed in 2.0.10) |
+| XVF3800 firmware | 2.0.6 | 2.1.1 | Not updated yet. On 2026-12-31 the microphone got stuck after restarts of the board. The speaker now restarts the microphone's chip itself. Version 2.0.10 fixes recording that fails after USB resets, which may be the same problem |
 
 **Done when:** a freshly installed SBC and the existing one both work with certificates, and music, ducking and wake words still work.
+
+**Start without login (2026-12-31):** the speaker starts with the board, without a screen. It starts the music player first, then checks the
+microphone, and plays a jingle when it's ready. Tested with and without the desktop, and after a power cut.
 
 The library pin and the upstream updates don't depend on the other milestones, so they can be done at any point.
 

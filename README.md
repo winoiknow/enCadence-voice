@@ -8,6 +8,7 @@
 
 ### enCadence full suite features
 
+- [**enCadence console**](#the-console) - A single pane configuration and management console that makes using enCadence a breeze for administrators and users. Manage every aspect of enCadence, including mTLS client certificates for the ultimate privacy.
 - [**speech2speech**](https://github.com/winoiknow/encadence-speech2speech) - Create multiple realtime endpoints and API keys with any combination of STT, LLM and TTS. Voice detection and barge-in are baked into it: a true conversational realtime endpoint.
 - **speaker-id** - Built into speech2speech. Recognizes registered speakers by name with high accuracy.
 - [**Device-tools**](https://github.com/winoiknow/encadence-device-tools) - Control aspects of Android phones like calls, texts, locations and navigation, and open websites it finds. (More to come.)
