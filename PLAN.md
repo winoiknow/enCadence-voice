@@ -15,7 +15,7 @@ LLM, STT and TTS each device talks to, and which devices are trusted.
 | 5. Room speakers | Done on the existing speaker. A fresh install was tested only in containers, not yet on a board with an empty memory card |
 | 6. Release | Done. The installer, all releases and the [wiki](https://github.com/winoiknow/enCadence-voice/wiki) are published. Nobody new to it has tried it with only the wiki yet |
 
-Released versions: suite 1.0.1, speech2speech 0.9.0 (with speaker-id), Device Tools Server 1.0.0, Android app 0.12.2, room speaker 1.0.1.
+Released versions: suite 1.1.0, speech2speech 0.10.0 (speaker-id from 0.9.0), Device Tools Server 1.0.0, Android app 0.12.2, room speaker 1.0.1.
 
 The rest of this page is the plan as it was agreed, with its results. It explains why things are the way they are. To install or use
 enCadence, read the [wiki](https://github.com/winoiknow/enCadence-voice/wiki).
