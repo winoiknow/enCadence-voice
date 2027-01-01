@@ -15,10 +15,11 @@ const TOOLS = {
   read_notifications: ["Read notifications", "Includes other people's messages. Needs notification access in the phone's app"],
   reply_to_notification: ["Answer messages", "You can cancel each one on the phone"],
   read_screen: ["Read the screen", "Only its text, when asked about it. Needs to be turned on in the phone's app"],
+  control_screen: ["Control apps", "Only in apps chosen in the phone's app. You confirm anything that could send, buy or delete"],
 };
 const DONE = { lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text message", music_control: "Music", navigate: "Directions", show_map: "Map", open_url: "Website",
   open_app: "Opened an app", set_alarm: "Alarm", set_timer: "Timer", set_volume: "Volume", flashlight: "Flashlight", calendar_events: "Read the calendar",
-  add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply", read_screen: "Read the screen" };
+  add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply", read_screen: "Read the screen", control_screen: "Controlled an app" };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed", not_its_phone: "Not this agent's phone",
   blocked: "Phone is blocked", rate_limited: "Too many requests", unknown: "Unknown: may have happened", no_answer: "Phone didn't answer",
