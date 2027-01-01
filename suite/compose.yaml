@@ -15,8 +15,8 @@ services:
   # The website where everything is managed.
   console:
     <<: *common
-    image: encadence/console:1.0.1
-    build: https://github.com/winoiknow/enCadence-voice.git#v1.0.1
+    image: encadence/console:1.1.0
+    build: https://github.com/winoiknow/enCadence-voice.git#v1.1.0
     hostname: encadence-console
     ports: ["${BIND:-127.0.0.1}:8780:8780"]
     environment:
@@ -45,8 +45,8 @@ services:
   # Conversations: listens, asks the assistant, answers.
   s2s:
     <<: *common
-    image: encadence/speech2speech:0.9.0
-    build: https://github.com/winoiknow/encadence-speech2speech.git#v0.9.0
+    image: encadence/speech2speech:0.10.0
+    build: https://github.com/winoiknow/encadence-speech2speech.git#v0.10.0
     hostname: encadence-s2s
     ports: ["${BIND:-127.0.0.1}:8765:8765"]
     env_file:
