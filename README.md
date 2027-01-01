@@ -2,8 +2,17 @@
 
 # enCadence
 
-A voice assistant for your home or team that runs on your own server. Talk to it from your phone or from a speaker in the room. You choose
-the AI and the voices, and one website manages people, devices and keys.
+*From the Portuguese word "encadeamento", meaning chaining or sequence.*
+
+**enCadence** is a suite of tools designed to bring together your own services into a usable standalone voice pipeline. It's designed to defeat a modern problem: everyone today has their own AI services at home and work, so why run two or more TTS or STT services and just keep adding another one to get something else running? Chances are you already run your own personal agent or harness like Hermes Agent, OpenClaw, Letta, OpenHands… If you have **Home Assistant** running, you probably already use **STT** and a voice **TTS**. Now you can use any combination, a true **BYO Service**, and create a standard OpenAI-compatible **/realtime API endpoint** service. No need for more AI apps to add to over-burdened hardware, or expensive subscriptions and token limits.
+
+### enCadence full suite features
+
+- [**speech2speech**](https://github.com/winoiknow/encadence-speech2speech) - Create multiple realtime endpoints and API keys with any combination of STT, LLM and TTS. Voice detection and barge-in are baked into it: a true conversational realtime endpoint.
+- **speaker-id** - Built into speech2speech. Recognizes registered speakers by name with high accuracy.
+- [**Device-tools**](https://github.com/winoiknow/encadence-device-tools) - Control aspects of Android phones like calls, texts, locations and navigation, and open websites it finds. (More to come.)
+- [**Android voice assistant**](https://github.com/winoiknow/encadence-mobile-assistant) - A drop-in, privacy-first digital voice assistant for Android whose brain is your personal AI agent.
+- [**Smart speaker**](https://github.com/winoiknow/encadence-smart-speaker) - A privacy-first home smart speaker that runs on a tiny SBC and a reSpeaker [XVF3800](https://wiki.seeedstudio.com/respeaker_xvf3800_introduction/), is connected to your AI agent, and competes with anything else available.
 
 **[Read the guide](https://github.com/winoiknow/enCadence-voice/wiki)** · **[Before you start](https://github.com/winoiknow/enCadence-voice/wiki/Before-you-start)** · **[Family guide](https://github.com/winoiknow/enCadence-voice/wiki/Family-guide)** · **[Troubleshooting](https://github.com/winoiknow/enCadence-voice/wiki/Troubleshooting)**
 
