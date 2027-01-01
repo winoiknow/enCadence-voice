@@ -10,8 +10,14 @@ const TYPES = {
 const TOOLS = {
   lookup_contact: "Look up contacts", place_call: ["Make calls", "You confirm each one on the phone"], send_sms: ["Write text messages", "You confirm each one on the phone"],
   music_control: "Control music", navigate: "Start directions", show_map: "Show places on a map", open_url: "Open websites",
+  open_app: "Open apps", set_alarm: "Set alarms", set_timer: "Start timers", set_volume: "Change the volume", flashlight: "Use the flashlight",
+  calendar_events: ["Read the calendar", "Needs calendar access in the phone's app"], add_calendar_event: ["Add calendar events", "You can cancel each one on the phone"],
+  read_notifications: ["Read notifications", "Includes other people's messages. Needs notification access in the phone's app"],
+  reply_to_notification: ["Answer messages", "You can cancel each one on the phone"],
 };
-const DONE = { lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text message", music_control: "Music", navigate: "Directions", show_map: "Map", open_url: "Website" };
+const DONE = { lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text message", music_control: "Music", navigate: "Directions", show_map: "Map", open_url: "Website",
+  open_app: "Opened an app", set_alarm: "Alarm", set_timer: "Timer", set_volume: "Volume", flashlight: "Flashlight", calendar_events: "Read the calendar",
+  add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply" };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed", not_its_phone: "Not this agent's phone",
   blocked: "Phone is blocked", rate_limited: "Too many requests", unknown: "Unknown: may have happened", no_answer: "Phone didn't answer",
