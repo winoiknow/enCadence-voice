@@ -40,10 +40,21 @@ echo "── an update, with a card that containers can't use"
 check "updated" "$(cat VERSION) $(parts)" "1.0.1 $all"
 
 echo "── turned off"
-sed '/password\|Again\|not shown/d; s/^for voice recognition?/new admin password? => n\n&/; s/^Add it? => y/Add it? => n/' "$here/autopilot.txt" > "$pretend/off.txt"
-with_card python3 "$here/person.py" 200 "$pretend/off.txt" ./encadence setup 2>&1 | quiet | tail -1
+# What setup asks the second time
+sed '/password\|Again\|not shown/d; s/^for voice recognition?/new admin password? => n\n&/' "$here/autopilot.txt" > "$pretend/on.txt"
+sed 's/^Add it? => y/Add it? => n/' "$pretend/on.txt" > "$pretend/off.txt"
+turn() { with_card python3 "$here/person.py" 200 "$pretend/$1.txt" ./encadence setup 2>&1 | quiet | grep -E '^Autopilot is off|^exit'; }
+made() { docker volume inspect -f '{{.CreatedAt}}' encadence_phone-helper; }
+model=$(made); turn off
 check "only the rest runs" "$(docker ps -a --format '{{.Names}}' | grep -c phone-helper) $(parts)" "0 $all"
 check "the assistant has no autopilot" "$(docker compose exec -T tools printenv GUI_MODEL_URL | wc -l)" 0
-check "its model and image are gone" "$(docker volume ls -q | grep -c phone-helper) $(docker images | grep -c llama)" "0 0"
+check "its model stays" "$(made)" "$model"
+echo "── turned on again"
+sed -i '/gpus: all/d' compose.phone-helper.yaml
+SECONDS=0; turn on
+until [ "$(docker inspect -f '{{.State.Health.Status}}' encadence-phone-helper-1)" = healthy ] || [ $SECONDS -gt 1200 ]; do sleep 1; done
+echo "setup and model ready after $SECONDS s; $(doctor)"
+check "with the same model" "$(made) $(docker logs encadence-phone-helper-1 2>&1 | grep -ciE 'downloading|download.*%')" "$model 0"
+turn off
 echo "delete everything" | ./encadence uninstall --purge 2>&1 | quiet | tail -1
 check "nothing left" "$(docker volume ls -q | grep '^encadence_' | tr '\n' ' ')$(docker ps -aq --filter label=com.docker.compose.project=encadence | wc -l)" 0

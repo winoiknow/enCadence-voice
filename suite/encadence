@@ -190,10 +190,7 @@ start() {  # start [options] [parts]: all parts unless some are named
   ! has_autopilot || compose up -d --no-deps phone-helper || warn "Autopilot didn't start, but the rest works without it. The reason is above. Try again with ./encadence start"
 }
 has_autopilot() { [[ ${V[COMPOSE_FILE]:-} == *phone-helper* ]]; }
-remove_autopilot() {  # its programs, and with "model" the downloaded model too. Nothing personal is in either
-  docker rmi "$(sed -n 's/^ *image: //p' "$DIR/compose.phone-helper.yaml")" >/dev/null 2>&1 || true
-  [ "${1:-}" != model ] || docker volume ls -q --filter label=com.docker.compose.project=encadence --filter label=com.docker.compose.volume=phone-helper | xargs -r docker volume rm >/dev/null 2>&1 || true
-}
+model_volume() { docker volume ls -q --filter label=com.docker.compose.project=encadence --filter label=com.docker.compose.volume=phone-helper; }
 
 # ── Setup ──────────────────────────────────────────────────────────────────
 
@@ -282,7 +279,7 @@ cmd_setup() {
   build || die "Nothing was started. When it's fixed, run ./encadence setup again: your answers are kept."
   title "Starting"
   if ! start; then compose ps; die "Not everything started. See ./encadence logs, or $DOCS/Troubleshooting"; fi
-  has_autopilot || remove_autopilot model
+  if ! has_autopilot && [ -n "$(model_volume)" ]; then say "Autopilot is off. Its model stays here, so turning it on again is quick. To free 3 GB: docker volume rm $(model_volume)"; fi
   if [ -n "$password" ]; then compose exec -T console python -m encadence set-admin-password <<<"$password" >/dev/null; good "Set the admin password"; fi
   cmd_doctor || true
   title "Next"
@@ -667,7 +664,9 @@ cmd_uninstall() {
     yes "Continue?" || die "Nothing was changed."
   fi
   compose down ${purge:+-v} --remove-orphans
-  remove_autopilot ${purge:+model}
+  # Autopilot's too, also if it's turned off now. Its model stays unless everything goes.
+  docker rmi "$(sed -n 's/^ *image: //p' "$DIR/compose.phone-helper.yaml")" >/dev/null 2>&1 || true
+  [ -z "$purge" ] || model_volume | xargs -r docker volume rm >/dev/null
   docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^encadence/(console|speech2speech|speaker-id|device-tools):' | xargs -r docker rmi >/dev/null
   if [ -n "$purge" ]; then rm -rf "$DIR/.env" "$DIR/certificates" "$DIR"/reverse-proxy-*; good "Everything is deleted, except this folder and the backups."; else good "Removed."; fi
 }

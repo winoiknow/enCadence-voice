@@ -13,6 +13,7 @@ services:
       -m /models/sico-gui-4b-q4_k_m.gguf -mu https://huggingface.co/Xylolabs/Sico-GUI-4B-GGUF/resolve/381946bbc6d1efd3b8e11ddf6a88817436dc4d7a/Sico-GUI-4B-Q4_K_M.gguf
       --mmproj /models/sico-gui-4b-mmproj-q8_0.gguf -mmu https://huggingface.co/Xylolabs/Sico-GUI-4B-GGUF/resolve/381946bbc6d1efd3b8e11ddf6a88817436dc4d7a/mmproj-Q8_0.gguf
       -ngl 99 -c 12288 -np 1 --jinja --image-max-tokens 2400 --cache-ram 0 --no-slots --no-ui
+    # Keeps the downloaded model through updates, and when autopilot is turned off and on again.
     volumes: ["phone-helper:/models"]
     # Without a limit it takes so much memory while starting that voices on the same machine stutter.
     mem_limit: 4g
