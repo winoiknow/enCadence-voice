@@ -254,7 +254,7 @@ cmd_setup() {
     if yes "Use the NVIDIA card for voice recognition? It's faster, but the download is several GB larger." "$([[ $had == *compose.gpu.yaml* ]] && echo y || echo n)"; then
       files+=:compose.gpu.yaml V[SPEAKER_TORCH]=${V[SPEAKER_TORCH]:-cu130}
     else V[SPEAKER_TORCH]=''; fi
-    say "Experimental, at your own risk: a small model on this card can do whole tasks in apps on people's phones."
+    say "Experimental, at your own risk: autopilot. A small model on this card does whole tasks in apps on people's phones."
     say "It needs about 4 GB of free memory on the card, and a 3 GB download. People turn it on for themselves on their phone."
     if yes "Add it?" "$([[ $had == *phone-helper* ]] && echo y || echo n)"; then files+=:compose.phone-helper.yaml; fi
     V[COMPOSE_FILE]=$files; [ "$files" != compose.yaml ] || V[COMPOSE_FILE]=''
