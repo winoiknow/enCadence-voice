@@ -42,3 +42,5 @@ ssh you@test-machine 'bash code/enCadence-voice/suite/tests/all.sh'     # about 
 | `certificates.sh` | Device certificates from a real step-ca, through real Nginx, Caddy and Traefik, and attempts to forge them |
 | `load.sh` | Simultaneous conversations, with stand-ins for the AI services |
 | `rest.sh` | Signing in, removing, bringing back, other answers, deleting |
+
+`autopilot.sh` is separate, since it downloads 8 GB: it adds the optional model and lets it read a picture, also without an NVIDIA card.

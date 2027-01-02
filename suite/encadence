@@ -176,11 +176,23 @@ build() {
       say "${R}failed${N}"; tail -n 25 "$log"; say; say "The whole output is in $log"; return 1
     fi
   done
+  has_autopilot || return 0
+  printf '  autopilot, about 5 GB the first time … '
+  if PROGRESS=plain compose pull --policy missing phone-helper >>"$log" 2>&1; then say "${G}done${N}"; else say "${Y}failed${N}, but the rest works without it"; fi
 }
 compose_image() { compose config --images "$1" | grep '^encadence/' | tail -1; }
 
-start() {
-  compose up -d --remove-orphans --wait --wait-timeout "$START_WITHIN" "$@"
+start() {  # start [options] [parts]: all parts unless some are named
+  local parts=()
+  [[ " $* " == *" tools "* ]] || mapfile -t parts < <(compose config --services | grep -vx phone-helper)
+  compose up -d --remove-orphans --wait --wait-timeout "$START_WITHIN" "$@" "${parts[@]}" || return 1
+  # Optional, and it downloads gigabytes the first time, so nothing waits for it or fails because of it.
+  ! has_autopilot || compose up -d --no-deps phone-helper || warn "Autopilot didn't start, but the rest works without it. The reason is above. Try again with ./encadence start"
+}
+has_autopilot() { [[ ${V[COMPOSE_FILE]:-} == *phone-helper* ]]; }
+remove_autopilot() {  # its programs, and with "model" the downloaded model too. Nothing personal is in either
+  docker rmi "$(sed -n 's/^ *image: //p' "$DIR/compose.phone-helper.yaml")" >/dev/null 2>&1 || true
+  [ "${1:-}" != model ] || docker volume ls -q --filter label=com.docker.compose.project=encadence --filter label=com.docker.compose.volume=phone-helper | xargs -r docker volume rm >/dev/null 2>&1 || true
 }
 
 # ── Setup ──────────────────────────────────────────────────────────────────
@@ -255,7 +267,7 @@ cmd_setup() {
       files+=:compose.gpu.yaml V[SPEAKER_TORCH]=${V[SPEAKER_TORCH]:-cu130}
     else V[SPEAKER_TORCH]=''; fi
     say "Experimental, at your own risk: autopilot. A small model on this card does whole tasks in apps on people's phones."
-    say "It needs about 4 GB of free memory on the card, and a 3 GB download. People turn it on for themselves on their phone."
+    say "It needs about 4 GB of free memory on the card, and downloads 8 GB. People turn it on for themselves on their phone."
     if yes "Add it?" "$([[ $had == *phone-helper* ]] && echo y || echo n)"; then files+=:compose.phone-helper.yaml; fi
     V[COMPOSE_FILE]=$files; [ "$files" != compose.yaml ] || V[COMPOSE_FILE]=''
   fi
@@ -270,6 +282,7 @@ cmd_setup() {
   build || die "Nothing was started. When it's fixed, run ./encadence setup again: your answers are kept."
   title "Starting"
   if ! start; then compose ps; die "Not everything started. See ./encadence logs, or $DOCS/Troubleshooting"; fi
+  has_autopilot || remove_autopilot model
   if [ -n "$password" ]; then compose exec -T console python -m encadence set-admin-password <<<"$password" >/dev/null; good "Set the admin password"; fi
   cmd_doctor || true
   title "Next"
@@ -349,6 +362,14 @@ cmd_doctor() {
     state=$(compose ps -a --format '{{.State}} {{.Health}}' "$part" | head -1)
     if [ "$state" = "running healthy" ]; then good "$part"; else bad "$part: ${state:-not started}. See ./encadence logs $part"; FAILED=1; fi
   done
+  if has_autopilot; then
+    state=$(compose ps -a --format '{{.State}} {{.Health}}' phone-helper | head -1)
+    case $state in
+      "running healthy") good "autopilot";;
+      running*) warn "autopilot isn't ready. The first time it downloads 3 GB. Follow it with ./encadence logs phone-helper";;
+      *) state=${state% }; bad "autopilot: ${state:-not started}. See ./encadence logs phone-helper"; FAILED=1;;
+    esac
+  fi
   answer=$(compose exec -T console python - <<'P' 2>/dev/null || true
 import os, urllib.request
 for part in ("S2S", "TOOLS", "SPEAKER"):
@@ -646,6 +667,7 @@ cmd_uninstall() {
     yes "Continue?" || die "Nothing was changed."
   fi
   compose down ${purge:+-v} --remove-orphans
+  remove_autopilot ${purge:+model}
   docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^encadence/(console|speech2speech|speaker-id|device-tools):' | xargs -r docker rmi >/dev/null
   if [ -n "$purge" ]; then rm -rf "$DIR/.env" "$DIR/certificates" "$DIR"/reverse-proxy-*; good "Everything is deleted, except this folder and the backups."; else good "Removed."; fi
 }

@@ -1,0 +1,11 @@
+where people sign in => console.suite.test
+for phones and speakers => voice.suite.test
+for phones => phones.suite.test
+Voice invitations => 
+Number => 2
+Number => 2
+single sign-on, for example => n
+not shown): => a-long-test-password
+Again: => a-long-test-password
+for voice recognition? => n
+Add it? => y
