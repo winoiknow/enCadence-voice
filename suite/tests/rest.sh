@@ -26,4 +26,4 @@ print(*(c[n]["environment"][k] or "-" for n, k in (("console", "TRUSTED_PROXIES"
 check "the secret arrives unchanged" "$(docker compose exec -T console printenv OIDC_CLIENT_SECRET)" 'a-client-$ecret"with\signs'
 ./encadence status
 echo "── deleting"; echo "yes" | ./encadence uninstall --purge | tail -1; echo "delete everything" | ./encadence uninstall --purge 2>&1 | quiet
-check "nothing left" "$(docker volume ls -q | grep -c ^encadence_) $(docker network ls | grep -c ' encadence ') $(ls -A | tr '\n' ' ')" "0 0 .lock VERSION backups build.log compose.gpu.yaml compose.yaml defaults encadence failed-update.log install_encadence_suite.sh proxy step-ca "
+check "nothing left" "$(docker volume ls -q | grep -c ^encadence_) $(docker network ls | grep -c ' encadence ') $(ls -A | tr '\n' ' ')" "0 0 .lock VERSION backups build.log compose.gpu.yaml compose.phone-helper.yaml compose.yaml defaults encadence failed-update.log install_encadence_suite.sh proxy step-ca "

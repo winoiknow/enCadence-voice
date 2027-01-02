@@ -10,8 +10,16 @@ const TYPES = {
 const TOOLS = {
   lookup_contact: "Look up contacts", place_call: ["Make calls", "You confirm each one on the phone"], send_sms: ["Write text messages", "You confirm each one on the phone"],
   music_control: "Control music", navigate: "Start directions", show_map: "Show places on a map", open_url: "Open websites",
+  open_app: "Open apps", set_alarm: "Set alarms", set_timer: "Start timers", set_volume: "Change the volume", flashlight: "Use the flashlight",
+  calendar_events: ["Read the calendar", "Needs calendar access in the phone's app"], add_calendar_event: ["Add calendar events", "You can cancel each one on the phone"],
+  read_notifications: ["Read notifications", "Includes other people's messages. Needs notification access in the phone's app"],
+  reply_to_notification: ["Answer messages", "You can cancel each one on the phone"],
+  read_screen: ["Read the screen", "Only its text, when asked about it. Needs to be turned on in the phone's app"],
+  control_screen: ["Control apps (experimental)", "Use at your own risk: it can tap the wrong thing. Only in apps chosen in the phone's app. You confirm anything that could send, buy or delete"],
 };
-const DONE = { lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text message", music_control: "Music", navigate: "Directions", show_map: "Map", open_url: "Website" };
+const DONE = { lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text message", music_control: "Music", navigate: "Directions", show_map: "Map", open_url: "Website",
+  open_app: "Opened an app", set_alarm: "Alarm", set_timer: "Timer", set_volume: "Volume", flashlight: "Flashlight", calendar_events: "Read the calendar",
+  add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply", read_screen: "Read the screen", control_screen: "Controlled an app" };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed", not_its_phone: "Not this agent's phone",
   blocked: "Phone is blocked", rate_limited: "Too many requests", unknown: "Unknown: may have happened", no_answer: "Phone didn't answer",
@@ -100,13 +108,22 @@ function field(label, value, hint, more = {}) {
   return Object.defineProperty(box, "value", { get: () => control.value });  // read when asked, not now
 }
 
-/** Checkboxes or radio buttons. items: [value, text, hint]. */
-function choices(title, items, chosen, { type = "checkbox", hint, none = "Nothing to choose from yet." } = {}) {
+/** Checkboxes or radio buttons. items: [value, text, hint]. all: with a box at the title that ticks or clears the rest. */
+function choices(title, items, chosen, { type = "checkbox", hint, all, none = "Nothing to choose from yet." } = {}) {
   const name = "c" + ++ids;
   const inputs = items.map(([value]) => h("input", { type, name, value, checked: chosen.includes(value) }));
-  const box = h("fieldset", null, h("legend", null, title), hint && soft(hint), items.length ? items.map(([, text, small], i) =>
+  const box = h("fieldset", null, h("legend", null, all && items.length > 1 ? allBox(title, inputs) : title), hint && soft(hint), items.length ? items.map(([, text, small], i) =>
     h("label.choice", null, inputs[i], h("span", null, text, small && soft(small)))) : soft(none));
   return Object.defineProperties(box, { inputs: { value: inputs }, values: { get: () => inputs.filter(i => i.checked).map(i => i.value) } });
+}
+
+function allBox(title, inputs) {
+  const box = h("input", { type: "checkbox", "aria-label": "All", title: "All or none" });
+  const show = () => { const n = inputs.filter(i => i.checked).length; box.checked = n === inputs.length; box.indeterminate = n > 0 && !box.checked; };
+  box.addEventListener("change", () => { for (const i of inputs) i.checked = box.checked; });
+  for (const i of inputs) i.addEventListener("change", show);
+  show();
+  return h("label.choice", null, box, h("span", null, title));
 }
 
 /** Runs what a button does: one at a time, with any problem shown in the same place. */
@@ -210,7 +227,7 @@ async function devices() {
 /** Fields that several forms share. */
 async function people() { return (await get("people")).items.filter(p => ["user", "builder", "admin"].includes(p.role)); }
 const ownerField = (list, owner) => field("Who manages it", owner || "", "They can change or remove it.", { options: [["", "The household (admins only)"], ...list.map(p => [p.id, p.name])] });
-const toolChoices = (all, chosen) => choices("What the assistant may do on it", all.map(t => [t, ...[TOOLS[t] || t].flat()]), chosen);
+const toolChoices = (all, chosen) => choices("What the assistant may do on it", all.map(t => [t, ...[TOOLS[t] || t].flat()]), chosen, { all: true });
 /** The first choice comes first, as it's used when the device asks for none. */
 function modelChoices(models, chosen) {
   const box = choices("Models it may use", [...models].sort((a, b) => (chosen.indexOf(a.id) >>> 0) - (chosen.indexOf(b.id) >>> 0)).map(m => [m.id, m.name]), chosen, { none: "There's no model for this person yet." });
