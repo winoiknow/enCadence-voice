@@ -6,3 +6,4 @@ __pycache__/
 *.db-*
 data/
 suite/tests/speech.wav
+suite/tests/screen.jpg
