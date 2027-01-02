@@ -8,6 +8,7 @@ For people who work on enCadence. To install it, see the [wiki](https://github.c
 | `encadence` | Setup, updates, backups, certificates and checks. `./encadence help` lists the commands |
 | `compose.yaml` | The four parts. **It names the exact version of each**, so it also is the list of what belongs together |
 | `compose.gpu.yaml` | Added when voice recognition runs on an NVIDIA card |
+| `compose.phone-helper.yaml` | Experimental and optional: the model for whole tasks on phones, on an NVIDIA card |
 | `defaults/s2s.env` | Settings for conversations. People's own values go in `s2s.env`, which wins |
 | `proxy/` | Settings for four reverse proxies, filled in by `./encadence proxy`. `cert\|` marks lines for device certificates, `invite\|` those for voice invitations |
 | `step-ca/` | Templates for the CA, copies of those in the parts' repositories |

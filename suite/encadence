@@ -9,7 +9,7 @@ RELEASES=${ENCADENCE_RELEASES:-https://github.com/winoiknow/enCadence-voice/rele
 DOCS=https://github.com/winoiknow/enCadence-voice/wiki
 PARTS=(console s2s speaker tools)
 # What a release brings. Everything else in the folder is yours.
-RELEASE_FILES=(VERSION compose.yaml compose.gpu.yaml encadence defaults proxy step-ca)
+RELEASE_FILES=(VERSION compose.yaml compose.gpu.yaml compose.phone-helper.yaml encadence defaults proxy step-ca)
 KEEP_BACKUPS=3  # of those made before updates
 START_WITHIN=${ENCADENCE_START_WITHIN:-300}
 YES=
@@ -103,7 +103,7 @@ write_env() {
     section "Where your assistants run, such as Hermes" AGENT AGENT_BIND AGENT_HOSTS
     section "Single sign-on. LOCAL_ADMIN_LOGON=True lets the admin password work as well" OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ADMIN_GROUP OIDC_USER_GROUP OIDC_NAME LOCAL_ADMIN_LOGON
     section "Device certificates. ./encadence certificates sets these up" MTLS CA_URL CA_KEY_FILE MTLS_PROXY_SECRET
-    section "Voice recognition" COMPOSE_FILE SPEAKER_TORCH SPEAKER_PYANNOTE
+    section "What uses the graphics card, and voice recognition" COMPOSE_FILE SPEAKER_TORCH SPEAKER_PYANNOTE
     section "Keys the parts use among themselves. Losing S2S_SECRETS_KEY means entering your services' API keys again" S2S_SECRETS_KEY S2S_MANAGEMENT_KEY TOOLS_MANAGEMENT_KEY SPEAKER_MANAGEMENT_KEY SPEAKER_SERVICE_KEY SPEAKER_SESSION_SECRET
     section "Time zone" TZ
     local -a own=(); for key in "${!V[@]}"; do [[ " ${WRITTEN[*]} " == *" $key "* ]] || own+=("$key"); done
@@ -250,9 +250,14 @@ cmd_setup() {
 
   if [[ $(docker info --format '{{json .Runtimes}} {{json .CDISpecDirs}}' 2>/dev/null) == *nvidia* ]]; then
     title "Graphics card"
-    if yes "Use the NVIDIA card for voice recognition? It's faster, but the download is several GB larger." "$([[ ${V[COMPOSE_FILE]:-} == *gpu* ]] && echo y || echo n)"; then
-      V[COMPOSE_FILE]=compose.yaml:compose.gpu.yaml V[SPEAKER_TORCH]=${V[SPEAKER_TORCH]:-cu130}
-    else V[COMPOSE_FILE]='' V[SPEAKER_TORCH]=''; fi
+    local files=compose.yaml had=${V[COMPOSE_FILE]:-}
+    if yes "Use the NVIDIA card for voice recognition? It's faster, but the download is several GB larger." "$([[ $had == *compose.gpu.yaml* ]] && echo y || echo n)"; then
+      files+=:compose.gpu.yaml V[SPEAKER_TORCH]=${V[SPEAKER_TORCH]:-cu130}
+    else V[SPEAKER_TORCH]=''; fi
+    say "Experimental, at your own risk: a small model on this card can do whole tasks in apps on people's phones."
+    say "It needs about 4 GB of free memory on the card, and a 3 GB download. People turn it on for themselves on their phone."
+    if yes "Add it?" "$([[ $had == *phone-helper* ]] && echo y || echo n)"; then files+=:compose.phone-helper.yaml; fi
+    V[COMPOSE_FILE]=$files; [ "$files" != compose.yaml ] || V[COMPOSE_FILE]=''
   fi
   V[TZ]=${V[TZ]:-$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)}
   V[MTLS]=${V[MTLS]:-off}
